@@ -17,6 +17,12 @@ interface EjercicioEnDia {
   reps: number;
   time: string | null;
   exercise: Exercise | null;
+  bloque?: string | null;
+  peso?: string | null;
+  rir?: string | null;
+  descanso?: string | null;
+  anotaciones?: string | null;
+  isEditable?: boolean;
 }
 
 interface Dia {
@@ -53,6 +59,8 @@ export default function PacienteHomePage() {
   const [sessionDone, setSessionDone] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const [viewingExercise, setViewingExercise] = useState<EjercicioEnDia | null>(null);
+  const [editingField, setEditingField] = useState<"peso" | "rir" | "descanso" | "anotaciones" | null>(null);
+  const [tempValue, setTempValue] = useState("");
 
   const showToast = (message: string, type: "success" | "error") => {
     setToast({ message, type });
@@ -107,6 +115,8 @@ export default function PacienteHomePage() {
   const openExerciseDetail = (ej: EjercicioEnDia) => {
     window.history.pushState({ exerciseModal: true }, "");
     setViewingExercise(ej);
+    setEditingField(null);
+    setTempValue("");
   };
 
   const closeExerciseDetail = () => {
@@ -114,6 +124,59 @@ export default function PacienteHomePage() {
       window.history.back(); // Triggers popstate
     } else {
       setViewingExercise(null);
+    }
+  };
+
+  const handleSaveField = async (field: "peso" | "rir" | "descanso" | "anotaciones") => {
+    if (!viewingExercise) return;
+    try {
+      const updatedFields = {
+        peso: field === "peso" ? tempValue.trim() : (viewingExercise.peso || ""),
+        rir: field === "rir" ? tempValue.trim() : (viewingExercise.rir || ""),
+        descanso: field === "descanso" ? tempValue.trim() : (viewingExercise.descanso || ""),
+        anotaciones: field === "anotaciones" ? tempValue.trim() : (viewingExercise.anotaciones || ""),
+      };
+
+      const res = await fetch(`/api/rutinas/ejercicios-en-dia/${viewingExercise.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updatedFields),
+      });
+
+      if (res.ok) {
+        const updated = await res.json();
+        setRutinas((prevRutinas) =>
+          prevRutinas.map((r) => ({
+            ...r,
+            dias: r.dias.map((d) => ({
+              ...d,
+              ejercicios: d.ejercicios.map((ej) =>
+                ej.id === viewingExercise.id
+                  ? {
+                      ...ej,
+                      [field]: updated[field],
+                    }
+                  : ej
+              ),
+            })),
+          }))
+        );
+        setViewingExercise((prev) =>
+          prev
+            ? {
+                ...prev,
+                [field]: updated[field],
+              }
+            : null
+        );
+        setEditingField(null);
+        showToast("Campo actualizado ✓", "success");
+      } else {
+        const data = await res.json();
+        showToast(data.error || "Error al guardar cambios", "error");
+      }
+    } catch {
+      showToast("Error de conexión", "error");
     }
   };
 
@@ -363,7 +426,12 @@ export default function PacienteHomePage() {
                                     <h4 className="text-sm font-bold text-white truncate group-hover:text-primary transition-colors">
                                       {ej.exercise?.name || "Ejercicio"}
                                     </h4>
-                                    <div className="flex items-center gap-2 mt-1">
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                      {ej.bloque && (
+                                        <span className="text-[10px] text-orange-400 font-bold bg-orange-500/10 px-1.5 py-0.5 rounded">
+                                          {ej.bloque}
+                                        </span>
+                                      )}
                                       <span className="text-[11px] text-slate-400 font-medium bg-slate-800/50 px-1.5 py-0.5 rounded">
                                         {ej.sets} <span className="text-slate-500">sets</span>
                                       </span>
@@ -373,6 +441,21 @@ export default function PacienteHomePage() {
                                       {ej.time && (
                                         <span className="text-[11px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded">
                                           {ej.time}
+                                        </span>
+                                      )}
+                                      {ej.peso && (
+                                        <span className="text-[11px] text-blue-400 font-bold bg-blue-500/10 px-1.5 py-0.5 rounded">
+                                          🏋️ {ej.peso}
+                                        </span>
+                                      )}
+                                      {ej.rir && (
+                                        <span className="text-[11px] text-purple-400 font-bold bg-purple-500/10 px-1.5 py-0.5 rounded">
+                                          🎯 RIR {ej.rir}
+                                        </span>
+                                      )}
+                                      {ej.descanso && (
+                                        <span className="text-[11px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                          ⏱️ {ej.descanso}
                                         </span>
                                       )}
                                     </div>
@@ -495,6 +578,16 @@ export default function PacienteHomePage() {
               </div>
             )}
 
+            {/* Bloque badge */}
+            {viewingExercise.bloque && (
+              <div className="px-5 pt-5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500/10 text-orange-400 font-extrabold text-xs uppercase tracking-wider">
+                  <span className="material-symbols-outlined text-xs">grid_view</span>
+                  Bloque: {viewingExercise.bloque}
+                </span>
+              </div>
+            )}
+
             {/* Content */}
             <div className="p-5 space-y-6">
               {/* Stats Grid */}
@@ -513,19 +606,228 @@ export default function PacienteHomePage() {
                 </div>
               </div>
 
+              {/* Session parameters (Peso, RIR, Descanso) */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[16px]">tune</span>
+                  Parámetros de ejecución
+                </h4>
+                <div className="bg-slate-800/30 rounded-xl divide-y divide-slate-800 border border-slate-800 overflow-hidden">
+                  {/* PESO ROW */}
+                  <div className="p-4 flex items-center justify-between min-h-[56px]">
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-slate-500 text-lg">weight</span>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-500 block leading-tight">Peso</span>
+                        {editingField === "peso" ? (
+                          <div className="flex items-center gap-2 mt-1">
+                            <input
+                              type="text"
+                              value={tempValue}
+                              onChange={(e) => setTempValue(e.target.value)}
+                              className="px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white font-semibold outline-none focus:ring-1 focus:ring-primary w-28"
+                              placeholder="Ej: 2kg"
+                              autoFocus
+                            />
+                            <button 
+                              onClick={() => handleSaveField("peso")} 
+                              className="p-1 bg-primary text-white rounded-md hover:bg-primary/90 flex items-center justify-center"
+                              title="Guardar"
+                            >
+                              <span className="material-symbols-outlined text-sm">check</span>
+                            </button>
+                            <button 
+                              onClick={() => setEditingField(null)} 
+                              className="p-1 bg-slate-800 text-slate-400 rounded-md hover:bg-slate-700 flex items-center justify-center"
+                              title="Cancelar"
+                            >
+                              <span className="material-symbols-outlined text-sm">close</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-sm font-bold text-white mt-0.5 block">{viewingExercise.peso || "—"}</span>
+                        )}
+                      </div>
+                    </div>
+                    {viewingExercise.isEditable && editingField !== "peso" && (
+                      <button
+                        onClick={() => { setEditingField("peso"); setTempValue(viewingExercise.peso || ""); }}
+                        className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all"
+                        title="Editar Peso"
+                      >
+                        <span className="material-symbols-outlined text-base">edit</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* RIR ROW */}
+                  <div className="p-4 flex items-center justify-between min-h-[56px]">
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-slate-500 text-lg">track_changes</span>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-500 block leading-tight">RIR</span>
+                        {editingField === "rir" ? (
+                          <div className="flex items-center gap-2 mt-1">
+                            <input
+                              type="text"
+                              value={tempValue}
+                              onChange={(e) => setTempValue(e.target.value)}
+                              className="px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white font-semibold outline-none focus:ring-1 focus:ring-primary w-28"
+                              placeholder="Ej: 2"
+                              autoFocus
+                            />
+                            <button 
+                              onClick={() => handleSaveField("rir")} 
+                              className="p-1 bg-primary text-white rounded-md hover:bg-primary/90 flex items-center justify-center"
+                              title="Guardar"
+                            >
+                              <span className="material-symbols-outlined text-sm">check</span>
+                            </button>
+                            <button 
+                              onClick={() => setEditingField(null)} 
+                              className="p-1 bg-slate-800 text-slate-400 rounded-md hover:bg-slate-700 flex items-center justify-center"
+                              title="Cancelar"
+                            >
+                              <span className="material-symbols-outlined text-sm">close</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-sm font-bold text-white mt-0.5 block">{viewingExercise.rir || "—"}</span>
+                        )}
+                      </div>
+                    </div>
+                    {viewingExercise.isEditable && editingField !== "rir" && (
+                      <button
+                        onClick={() => { setEditingField("rir"); setTempValue(viewingExercise.rir || ""); }}
+                        className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all"
+                        title="Editar RIR"
+                      >
+                        <span className="material-symbols-outlined text-base">edit</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* DESCANSO ROW */}
+                  <div className="p-4 flex items-center justify-between min-h-[56px]">
+                    <div className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-slate-500 text-lg">hourglass_empty</span>
+                      <div>
+                        <span className="text-[10px] uppercase font-bold text-slate-500 block leading-tight">Descanso</span>
+                        {editingField === "descanso" ? (
+                          <div className="flex items-center gap-2 mt-1">
+                            <input
+                              type="text"
+                              value={tempValue}
+                              onChange={(e) => setTempValue(e.target.value)}
+                              className="px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white font-semibold outline-none focus:ring-1 focus:ring-primary w-28"
+                              placeholder="Ej: 2min"
+                              autoFocus
+                            />
+                            <button 
+                              onClick={() => handleSaveField("descanso")} 
+                              className="p-1 bg-primary text-white rounded-md hover:bg-primary/90 flex items-center justify-center"
+                              title="Guardar"
+                            >
+                              <span className="material-symbols-outlined text-sm">check</span>
+                            </button>
+                            <button 
+                              onClick={() => setEditingField(null)} 
+                              className="p-1 bg-slate-800 text-slate-400 rounded-md hover:bg-slate-700 flex items-center justify-center"
+                              title="Cancelar"
+                            >
+                              <span className="material-symbols-outlined text-sm">close</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-sm font-bold text-white mt-0.5 block">{viewingExercise.descanso || "—"}</span>
+                        )}
+                      </div>
+                    </div>
+                    {viewingExercise.isEditable && editingField !== "descanso" && (
+                      <button
+                        onClick={() => { setEditingField("descanso"); setTempValue(viewingExercise.descanso || ""); }}
+                        className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all"
+                        title="Editar Descanso"
+                      >
+                        <span className="material-symbols-outlined text-base">edit</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Anotaciones / Indicaciones */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[16px]">sticky_note_2</span>
+                    Anotaciones / Indicaciones
+                  </h4>
+                  {viewingExercise.isEditable && editingField !== "anotaciones" && (
+                    <button
+                      onClick={() => { setEditingField("anotaciones"); setTempValue(viewingExercise.anotaciones || ""); }}
+                      className="p-1 px-2.5 text-xs text-primary bg-primary/10 hover:bg-primary/20 rounded-lg transition-all flex items-center gap-1 font-bold"
+                    >
+                      <span className="material-symbols-outlined text-sm">edit</span>
+                      Editar
+                    </button>
+                  )}
+                </div>
+
+                {editingField === "anotaciones" ? (
+                  <div className="space-y-2 bg-slate-800/30 p-4 rounded-xl border border-slate-800">
+                    <textarea
+                      rows={3}
+                      value={tempValue}
+                      onChange={(e) => setTempValue(e.target.value)}
+                      className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-white outline-none focus:ring-1 focus:ring-primary resize-none"
+                      placeholder="Escribí tus anotaciones de este ejercicio..."
+                      autoFocus
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        onClick={() => setEditingField(null)}
+                        className="px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg font-bold transition-all"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        onClick={() => handleSaveField("anotaciones")}
+                        className="px-3 py-1.5 text-xs bg-primary hover:bg-primary/90 text-white rounded-lg font-bold transition-all flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-xs">check</span>
+                        Guardar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-slate-800/30 rounded-xl p-4 border border-slate-800">
+                    {viewingExercise.anotaciones ? (
+                      <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">
+                        {viewingExercise.anotaciones}
+                      </p>
+                    ) : (
+                      <p className="text-slate-500 text-sm italic text-center py-1">
+                        Sin anotaciones adicionales.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Description */}
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[16px]">description</span>
                   Descripción del ejercicio
                 </h4>
-                <div className="bg-slate-800/30 rounded-xl p-5 border border-slate-800">
+                <div className="bg-slate-800/30 rounded-xl p-4 border border-slate-800">
                   {viewingExercise.exercise?.description ? (
                     <p className="text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">
                       {viewingExercise.exercise.description}
                     </p>
                   ) : (
-                    <p className="text-slate-500 text-sm italic text-center py-2">
+                    <p className="text-slate-500 text-sm italic text-center py-1">
                       Este ejercicio no tiene descripción detallada.
                     </p>
                   )}

@@ -18,6 +18,12 @@ interface EjercicioEnDia {
   sets: number;
   reps: number;
   time: string;
+  bloque?: string;
+  peso?: string;
+  rir?: string;
+  descanso?: string;
+  anotaciones?: string;
+  isEditable?: boolean;
 }
 
 interface Dia {
@@ -58,6 +64,7 @@ export default function RutinasPage() {
   const [saving, setSaving] = useState(false);
   const [createAssignMode, setCreateAssignMode] = useState(false);
   const [initialPacienteId, setInitialPacienteId] = useState<string | null>(null);
+  const [initialPacienteName, setInitialPacienteName] = useState<string | null>(null);
 
   // Form
   const [formName, setFormName] = useState("");
@@ -76,6 +83,13 @@ export default function RutinasPage() {
   const [selectorSets, setSelectorSets] = useState(3);
   const [selectorReps, setSelectorReps] = useState(12);
   const [selectorTime, setSelectorTime] = useState("");
+  const [selectorBloque, setSelectorBloque] = useState("");
+  const [selectorPeso, setSelectorPeso] = useState("");
+  const [selectorRIR, setSelectorRIR] = useState("");
+  const [selectorDescanso, setSelectorDescanso] = useState("");
+  const [selectorAnotaciones, setSelectorAnotaciones] = useState("");
+  const [selectorIsEditable, setSelectorIsEditable] = useState(false);
+  const [selectorEditExIdx, setSelectorEditExIdx] = useState<number | null>(null);
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -123,8 +137,12 @@ export default function RutinasPage() {
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
       const pid = urlParams.get("pacienteId");
+      const pName = urlParams.get("pacienteName");
       if (pid) {
         setInitialPacienteId(pid);
+        if (pName) {
+          setInitialPacienteName(decodeURIComponent(pName));
+        }
         setFormName("");
         setFormDescription("");
         setFormDias([]);
@@ -182,6 +200,12 @@ export default function RutinasPage() {
           sets: e.sets,
           reps: e.reps,
           time: e.time || "",
+          bloque: e.bloque || "",
+          peso: e.peso || "",
+          rir: e.rir || "",
+          descanso: e.descanso || "",
+          anotaciones: e.anotaciones || "",
+          isEditable: e.isEditable ?? false,
         })),
       }))
     );
@@ -205,6 +229,8 @@ export default function RutinasPage() {
     setSelectedRutina(null);
     setFormError("");
     setCreateAssignMode(false);
+    setInitialPacienteId(null);
+    setInitialPacienteName(null);
   };
 
   /* ── Day / Exercise helpers ── */
@@ -224,33 +250,70 @@ export default function RutinasPage() {
 
   const openSelectorForDay = (dayIdx: number) => {
     setSelectorDayIdx(dayIdx);
+    setSelectorEditExIdx(null);
     setSelectorSearch("");
     setSelectorSelectedEx(null);
     setSelectorSets(3);
     setSelectorReps(12);
     setSelectorTime("");
+    setSelectorBloque("");
+    setSelectorPeso("");
+    setSelectorRIR("");
+    setSelectorDescanso("");
+    setSelectorAnotaciones("");
+    setSelectorIsEditable(false);
+  };
+
+  const openSelectorForEdit = (dayIdx: number, exIdx: number) => {
+    const ex = formDias[dayIdx].ejercicios[exIdx];
+    const catalogEx = ejerciciosCatalog.find(e => e.id === ex.exerciseId);
+    if (!catalogEx) return;
+
+    setSelectorDayIdx(dayIdx);
+    setSelectorEditExIdx(exIdx);
+    setSelectorSearch("");
+    setSelectorSelectedEx(catalogEx);
+    setSelectorSets(ex.sets);
+    setSelectorReps(ex.reps);
+    setSelectorTime(ex.time || "");
+    setSelectorBloque(ex.bloque || "");
+    setSelectorPeso(ex.peso || "");
+    setSelectorRIR(ex.rir || "");
+    setSelectorDescanso(ex.descanso || "");
+    setSelectorAnotaciones(ex.anotaciones || "");
+    setSelectorIsEditable(ex.isEditable ?? false);
   };
 
   const closeSelector = () => {
     setSelectorDayIdx(null);
+    setSelectorEditExIdx(null);
     setSelectorSelectedEx(null);
   };
 
   const confirmExerciseToDay = () => {
     if (selectorDayIdx === null || !selectorSelectedEx) return;
     const copy = [...formDias];
-    copy[selectorDayIdx] = {
-      ...copy[selectorDayIdx],
-      ejercicios: [
-        ...copy[selectorDayIdx].ejercicios,
-        {
-          exerciseId: selectorSelectedEx.id,
-          sets: selectorSets,
-          reps: selectorReps,
-          time: selectorTime,
-        },
-      ],
+    const exData: EjercicioEnDia = {
+      exerciseId: selectorSelectedEx.id,
+      sets: selectorSets,
+      reps: selectorReps,
+      time: selectorTime,
+      bloque: selectorBloque || undefined,
+      peso: selectorPeso || undefined,
+      rir: selectorRIR || undefined,
+      descanso: selectorDescanso || undefined,
+      anotaciones: selectorAnotaciones || undefined,
+      isEditable: selectorIsEditable,
     };
+
+    if (selectorEditExIdx !== null) {
+      copy[selectorDayIdx].ejercicios[selectorEditExIdx] = exData;
+    } else {
+      copy[selectorDayIdx].ejercicios = [
+        ...copy[selectorDayIdx].ejercicios,
+        exData,
+      ];
+    }
     setFormDias(copy);
     closeSelector();
   };
@@ -395,6 +458,12 @@ export default function RutinasPage() {
           sets: e.sets,
           reps: e.reps,
           time: e.time || null,
+          bloque: e.bloque || null,
+          peso: e.peso || null,
+          rir: e.rir || null,
+          descanso: e.descanso || null,
+          anotaciones: e.anotaciones || null,
+          isEditable: e.isEditable ?? false,
         })),
       })),
     };
@@ -963,6 +1032,37 @@ export default function RutinasPage() {
                                         <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                                           {getEjercicioName(ex.exerciseId)}
                                         </p>
+                                        <div className="flex flex-wrap gap-1 mt-1">
+                                          {ex.bloque && (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400">
+                                              {ex.bloque}
+                                            </span>
+                                          )}
+                                          {ex.peso && (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                              🏋️ {ex.peso}
+                                            </span>
+                                          )}
+                                          {ex.rir && (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                                              🎯 RIR {ex.rir}
+                                            </span>
+                                          )}
+                                          {ex.descanso && (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                              ⏱️ {ex.descanso}
+                                            </span>
+                                          )}
+                                          {ex.isEditable ? (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center gap-0.5" title="Editable por el paciente">
+                                              <span className="material-symbols-outlined text-[10px]">lock_open</span> Editable
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-500/10 text-slate-600 dark:text-slate-400 flex items-center gap-0.5" title="No editable por el paciente">
+                                              <span className="material-symbols-outlined text-[10px]">lock</span> Fijo
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
                                     </div>
 
@@ -1002,10 +1102,22 @@ export default function RutinasPage() {
                                       />
                                     </div>
 
+                                    {/* Edit Details */}
+                                    <button
+                                      type="button"
+                                      onClick={() => openSelectorForEdit(dIdx, eIdx)}
+                                      className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all ml-auto"
+                                      title="Editar detalles del ejercicio"
+                                    >
+                                      <span className="material-symbols-outlined text-[18px]">settings</span>
+                                    </button>
+
                                     {/* Remove */}
                                     <button
+                                      type="button"
                                       onClick={() => removeExerciseFromDay(dIdx, eIdx)}
-                                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all ml-auto"
+                                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all"
+                                      title="Quitar ejercicio"
                                     >
                                       <span className="material-symbols-outlined text-[18px]">remove_circle</span>
                                     </button>
@@ -1033,23 +1145,40 @@ export default function RutinasPage() {
                     <button onClick={closeModal} className="flex-1 py-3.5 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-bold hover:bg-slate-200 dark:hover:bg-white/10 transition-all">
                       Cancelar
                     </button>
-                    {modalMode === "create" ? (
+                     {modalMode === "create" ? (
                       <>
-                        <button
-                          onClick={() => handleSave()}
-                          disabled={saving}
-                          className="flex-1 py-3.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
-                        >
-                          {saving ? "Guardando..." : "Guardar sin asignar"}
-                        </button>
-                        <button
-                          onClick={handleOpenCreateAssign}
-                          disabled={saving}
-                          className="flex-1 py-3.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
-                        >
-                          <span className="material-symbols-outlined text-lg">person_add</span>
-                          Asignar Paciente
-                        </button>
+                        {initialPacienteId ? (
+                          <button
+                            onClick={() => handleSave(initialPacienteId)}
+                            disabled={saving}
+                            className="flex-1 py-3.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
+                          >
+                            {saving ? (
+                              <Logo animate className="w-5 h-5 text-current" />
+                            ) : (
+                              <span className="material-symbols-outlined text-lg">person_add</span>
+                            )}
+                            {saving ? "Asignando..." : `Asignar a ${initialPacienteName || "Paciente"}`}
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => handleSave()}
+                              disabled={saving}
+                              className="flex-1 py-3.5 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
+                            >
+                              {saving ? "Guardando..." : "Guardar sin asignar"}
+                            </button>
+                            <button
+                              onClick={handleOpenCreateAssign}
+                              disabled={saving}
+                              className="flex-1 py-3.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
+                            >
+                              <span className="material-symbols-outlined text-lg">person_add</span>
+                              Asignar Paciente
+                            </button>
+                          </>
+                        )}
                       </>
                     ) : (
                       <button
@@ -1263,11 +1392,82 @@ export default function RutinasPage() {
                     <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">Tiempo (opcional)</label>
                     <input type="text" placeholder="Ej: 45s" value={selectorTime} onChange={(e) => setSelectorTime(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-center font-bold text-lg dark:text-white outline-none focus:ring-2 focus:ring-primary" />
                   </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">Bloque</label>
+                    <select
+                      value={selectorBloque}
+                      onChange={(e) => setSelectorBloque(e.target.value)}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold dark:text-white outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="">-- Seleccionar Bloque --</option>
+                      <option value="Entra en calor 🔥">Entra en calor 🔥</option>
+                      <option value="Movilidad 🏃">Movilidad 🏃</option>
+                      <option value="Activación 🧠">Activación 🧠</option>
+                      <option value="Potencia/Pliometría ⚡">Potencia/Pliometría ⚡</option>
+                      <option value="Fuerza principal 🏋️">Fuerza principal 🏋️</option>
+                      <option value="Accesorio 🧩">Accesorio 🧩</option>
+                      <option value="Aeróbico 🚴">Aeróbico 🚴</option>
+                      <option value="Control Motor 🎯">Control Motor 🎯</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">Peso (opcional)</label>
+                    <input type="text" placeholder="Ej: 2kg" value={selectorPeso} onChange={(e) => setSelectorPeso(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-center font-semibold text-base dark:text-white outline-none focus:ring-2 focus:ring-primary" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">RIR (opcional)</label>
+                    <input type="text" placeholder="Ej: 2 o RIR 2" value={selectorRIR} onChange={(e) => setSelectorRIR(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-center font-semibold text-base dark:text-white outline-none focus:ring-2 focus:ring-primary" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">Descanso (opcional)</label>
+                    <input type="text" placeholder="Ej: 2min" value={selectorDescanso} onChange={(e) => setSelectorDescanso(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-center font-semibold text-base dark:text-white outline-none focus:ring-2 focus:ring-primary" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">Anotaciones (opcional)</label>
+                    <textarea rows={2} placeholder="Ej: Mantener la espalda recta..." value={selectorAnotaciones} onChange={(e) => setSelectorAnotaciones(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium dark:text-white outline-none focus:ring-2 focus:ring-primary resize-none" />
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60">
+                    <div className="pr-2">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Permitir edición al paciente</label>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block leading-tight mt-0.5">El paciente podrá modificar peso, RIR, descanso y anotaciones.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectorIsEditable(!selectorIsEditable)}
+                      className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                        selectorIsEditable ? 'bg-primary' : 'bg-slate-200 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                          selectorIsEditable ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex gap-3 w-full mt-auto">
-                  <button onClick={() => setSelectorSelectedEx(null)} className="flex-1 py-3 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 rounded-xl font-bold hover:bg-slate-200 transition-all">Volver</button>
-                  <button onClick={confirmExerciseToDay} className="flex-1 py-3 bg-primary hover:bg-primary/90 text-white rounded-xl font-bold shadow-lg shadow-primary/20 transition-all">Agregar</button>
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      if (selectorEditExIdx !== null) {
+                        closeSelector();
+                      } else {
+                        setSelectorSelectedEx(null);
+                      }
+                    }} 
+                    className="flex-1 py-3 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 rounded-xl font-bold hover:bg-slate-200 transition-all"
+                  >
+                    {selectorEditExIdx !== null ? "Cancelar" : "Volver"}
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={confirmExerciseToDay} 
+                    className="flex-1 py-3 bg-primary hover:bg-primary/90 text-white rounded-xl font-bold shadow-lg shadow-primary/20 transition-all"
+                  >
+                    {selectorEditExIdx !== null ? "Guardar" : "Agregar"}
+                  </button>
                 </div>
               </div>
             )}

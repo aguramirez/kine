@@ -594,7 +594,7 @@ export default function PacientesPage() {
                             <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600 mb-2">assignment_add</span>
                             <p className="text-sm font-bold text-slate-900 dark:text-white mb-1">Sin rutina asignada</p>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">Este paciente no tiene ninguna rutina de rehabilitación activa.</p>
-                            <Link href={`/rutinas?pacienteId=${selected.id}`} className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-primary/20 flex items-center gap-1.5">
+                            <Link href={`/rutinas?pacienteId=${selected.id}&pacienteName=${encodeURIComponent(selected.fullName)}`} className="px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-lg text-xs font-bold transition-all shadow-md shadow-primary/20 flex items-center gap-1.5">
                               <span className="material-symbols-outlined text-[16px]">add</span>
                               Crear rutina
                             </Link>
@@ -617,7 +617,7 @@ export default function PacientesPage() {
                                 <span className="material-symbols-outlined text-slate-400 group-hover:text-primary text-sm transition-colors">chevron_right</span>
                               </button>
                             ))}
-                            <Link href={`/rutinas?pacienteId=${selected.id}`} className="w-full mt-2 py-2 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-1.5 bg-white/50 dark:bg-card-dark/50">
+                            <Link href={`/rutinas?pacienteId=${selected.id}&pacienteName=${encodeURIComponent(selected.fullName)}`} className="w-full mt-2 py-2 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-500 dark:text-slate-400 hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-1.5 bg-white/50 dark:bg-card-dark/50">
                               <span className="material-symbols-outlined text-sm">add</span>
                               Asignar otra rutina
                             </Link>

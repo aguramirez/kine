@@ -67,6 +67,12 @@ export async function GET(
             sets: e.sets,
             reps: e.reps,
             time: e.time,
+            bloque: e.bloque,
+            peso: e.peso,
+            rir: e.rir,
+            descanso: e.descanso,
+            anotaciones: e.anotaciones,
+            isEditable: e.isEditable,
             exercise: ejercicioMap[e.exerciseId] ?? null,
           });
         }

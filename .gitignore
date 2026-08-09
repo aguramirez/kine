@@ -42,3 +42,6 @@ next-env.d.ts
 
 /whatsapp-bot/node_modules
 /whatsapp-bot/auth_info_baileys
+
+# Database backups
+backup_production.json

@@ -59,7 +59,13 @@ export async function POST(req: Request) {
                 exerciseId: ej.exerciseId,
                 sets: ej.sets,
                 reps: ej.reps,
-                time: ej.time
+                time: ej.time,
+                bloque: ej.bloque || null,
+                peso: ej.peso || null,
+                rir: ej.rir || null,
+                descanso: ej.descanso || null,
+                anotaciones: ej.anotaciones || null,
+                isEditable: ej.isEditable ?? false,
               }))
             }
           }))

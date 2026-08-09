@@ -112,6 +112,14 @@ model EjercicioEnDia {
   reps       Int
   time       String?
   createdAt  DateTime  @default(now())
+
+  // Nuevos campos
+  bloque      String?
+  peso        String?
+  rir         String?
+  descanso    String?
+  anotaciones String?
+  isEditable  Boolean   @default(false)
 }
 
 model NotaClinica {
