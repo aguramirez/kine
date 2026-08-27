@@ -25,6 +25,35 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
   const [activeTab, setActiveTab] = useState<'history' | 'new'>('history');
   const [selectedTestType, setSelectedTestType] = useState<TestType>('SPADI');
   const [filterType, setFilterType] = useState<TestType | 'ALL'>('ALL');
+  
+  const [selectedTestIds, setSelectedTestIds] = useState<string[]>([]);
+  const [prevTestsCount, setPrevTestsCount] = useState(0);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+
+  const formatTestDate = (dateString: string) => {
+    const date = new Date(dateString);
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    return `${day}/${month}/${year} ${hours}:${minutes}`;
+  };
+
+  useEffect(() => {
+    if (tests.length !== prevTestsCount) {
+      setSelectedTestIds(prev => {
+        const newIds = tests.map(t => t.id);
+        if (prev.length === 0 && prevTestsCount === 0) {
+          return newIds;
+        }
+        const stillSelected = prev.filter(id => newIds.includes(id));
+        const brandNew = newIds.filter(id => !prev.includes(id));
+        return [...stillSelected, ...brandNew];
+      });
+      setPrevTestsCount(tests.length);
+    }
+  }, [tests, prevTestsCount]);
 
   const fetchTests = useCallback(async () => {
     setLoading(true);
@@ -70,23 +99,43 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
     .filter(t => t.testType === currentTestType)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
-  // Limit to last 5 tests for visual clarity if needed, or show all
-  // The user asked for "5 tests" as an example, so we'll show what's available
+  const chartTests = typeTests.filter(t => selectedTestIds.includes(t.id));
+
   const chartData = definition.items.map(item => {
     const node: any = {
       id: item.id,
       label: item.id.toUpperCase(),
       fullName: item.label,
     };
-    typeTests.forEach(t => {
-      const dateKey = new Date(t.createdAt).toLocaleDateString();
-      node[dateKey] = t.responses[item.id] || 0;
+    chartTests.forEach(t => {
+      node[t.id] = t.responses[item.id] || 0;
     });
     return node;
   });
 
-  const testDates = Array.from(new Set(typeTests.map(t => new Date(t.createdAt).toLocaleDateString())));
   const COLORS = ['#ff6d00', '#3b82f6', '#10b981', '#8b5cf6', '#f43f5e', '#eab308'];
+
+  const currentTypeTestIds = typeTests.map(t => t.id);
+  const isAllSelected = currentTypeTestIds.length > 0 && currentTypeTestIds.every(id => selectedTestIds.includes(id));
+
+  const handleToggleSelectAll = () => {
+    if (isAllSelected) {
+      setSelectedTestIds(prev => prev.filter(id => !currentTypeTestIds.includes(id)));
+    } else {
+      setSelectedTestIds(prev => {
+        const others = prev.filter(id => !currentTypeTestIds.includes(id));
+        return [...others, ...currentTypeTestIds];
+      });
+    }
+  };
+
+  const handleToggleTest = (id: string) => {
+    setSelectedTestIds(prev =>
+      prev.includes(id)
+        ? prev.filter(item => item !== id)
+        : [...prev, id]
+    );
+  };
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -156,7 +205,16 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
           {/* Chart Visualization */}
           {typeTests.length > 0 && (
             <div className="bg-white dark:bg-card-dark p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">Evolución por Pregunta: {currentTestType}</p>
+              <div className="flex justify-between items-center mb-4">
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Evolución por Pregunta: {currentTestType}</p>
+                <button
+                  onClick={() => setIsFilterModalOpen(true)}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-sm">tune</span>
+                  Filtrar Tests ({chartTests.length}/{typeTests.length})
+                </button>
+              </div>
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartData} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
@@ -180,18 +238,21 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
                       iconType="circle" 
                       wrapperStyle={{ fontSize: '9px', paddingTop: '10px' }}
                     />
-                    {testDates.map((date, index) => (
-                      <Line 
-                        key={date}
-                        type="monotone"
-                        dataKey={date}
-                        name={date}
-                        stroke={COLORS[index % COLORS.length]}
-                        strokeWidth={2}
-                        dot={{ r: 3, strokeWidth: 2, fill: COLORS[index % COLORS.length] }}
-                        activeDot={{ r: 5, strokeWidth: 0 }}
-                      />
-                    ))}
+                    {chartTests.map((t, index) => {
+                      const formattedDate = formatTestDate(t.createdAt);
+                      return (
+                        <Line 
+                          key={t.id}
+                          type="monotone"
+                          dataKey={t.id}
+                          name={formattedDate}
+                          stroke={COLORS[index % COLORS.length]}
+                          strokeWidth={2}
+                          dot={{ r: 3, strokeWidth: 2, fill: COLORS[index % COLORS.length] }}
+                          activeDot={{ r: 5, strokeWidth: 0 }}
+                        />
+                      );
+                    })}
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -247,6 +308,92 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
             onSave={handleSave} 
             onCancel={() => setActiveTab('history')}
           />
+        </div>
+      )}
+
+      {/* ===== FILTER MODAL ===== */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setIsFilterModalOpen(false)}>
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]" />
+          <div 
+            className="bg-white dark:bg-card-dark w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-[slideUp_0.3s_ease-out] z-10 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-white/[0.02]">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Filtrar Tests - {currentTestType}</h3>
+                <p className="text-[10px] text-slate-500 mt-0.5">Seleccioná los tests que querés ver en el gráfico</p>
+              </div>
+              <button 
+                onClick={() => setIsFilterModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-all cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-lg">close</span>
+              </button>
+            </div>
+
+            {/* List */}
+            <div className="p-5 space-y-4 max-h-[50vh] overflow-y-auto pr-1 custom-scrollbar">
+              {typeTests.length === 0 ? (
+                <p className="text-center py-6 text-slate-500 dark:text-slate-400 text-xs italic">
+                  No hay tests registrados de tipo {currentTestType}.
+                </p>
+              ) : (
+                <>
+                  {/* Select All Checkbox */}
+                  <label className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-white/5 rounded-xl cursor-pointer hover:bg-slate-100 dark:hover:bg-white/10 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={isAllSelected}
+                      onChange={handleToggleSelectAll}
+                      className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer accent-primary"
+                    />
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Seleccionar todas
+                    </span>
+                  </label>
+
+                  {/* Individual Test Checkboxes */}
+                  <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800/50">
+                    {typeTests.map(test => {
+                      const isChecked = selectedTestIds.includes(test.id);
+                      const formattedDate = formatTestDate(test.createdAt);
+                      return (
+                        <label 
+                          key={test.id} 
+                          className="flex items-center justify-between p-3 border border-slate-100 dark:border-slate-800/30 rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.01] transition-colors"
+                        >
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleTest(test.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer accent-primary"
+                            />
+                            <div>
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">{formattedDate}</p>
+                              <p className="text-[9px] text-slate-400">Score: <span className="font-bold text-primary">{Math.round(test.totalScore)}%</span></p>
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-white/[0.02] flex justify-end">
+              <button
+                onClick={() => setIsFilterModalOpen(false)}
+                className="w-full py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-xs font-bold shadow-lg shadow-primary/20 cursor-pointer transition-all"
+              >
+                Listo
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
