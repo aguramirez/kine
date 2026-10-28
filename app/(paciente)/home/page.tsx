@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
+import DailyWellnessModal from "@/components/DailyWellnessModal";
 
 interface Exercise {
   id: string;
@@ -46,7 +47,15 @@ interface PacienteData {
   totalSessions: number;
   lastSessionDate: string | null;
   isActive: boolean;
+  wellnessDoneToday?: boolean;
+  todayWellness?: {
+    id: string;
+    responses: Record<string, any>;
+    totalScore: number;
+    createdAt: string;
+  } | null;
 }
+
 
 export default function PacienteHomePage() {
   const router = useRouter();
@@ -62,9 +71,21 @@ export default function PacienteHomePage() {
   const [editingField, setEditingField] = useState<"peso" | "rir" | "descanso" | "anotaciones" | null>(null);
   const [tempValue, setTempValue] = useState("");
 
+  // Daily Wellness states
+  const [isWellnessOpen, setIsWellnessOpen] = useState(false);
+  const [wellnessDone, setWellnessDone] = useState(false);
+  const [todayWellnessData, setTodayWellnessData] = useState<any>(null);
+  const [isWellnessReadOnly, setIsWellnessReadOnly] = useState(false);
+
   const showToast = (message: string, type: "success" | "error") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleWellnessSuccess = (createdTest: any) => {
+    setWellnessDone(true);
+    setTodayWellnessData(createdTest);
+    showToast("¡Cuestionario guardado! Buen entrenamiento 💪", "success");
   };
 
   const fetchProfile = useCallback(async () => {
@@ -88,6 +109,17 @@ export default function PacienteHomePage() {
         if (last >= today) setSessionDone(true);
       }
 
+      // Check daily wellness
+      const hasWellness = !!data.paciente.wellnessDoneToday;
+      setWellnessDone(hasWellness);
+      setTodayWellnessData(data.paciente.todayWellness || null);
+
+      // Auto-open wellness questionnaire before starting training if not done today
+      if (!hasWellness) {
+        setIsWellnessReadOnly(false);
+        setIsWellnessOpen(true);
+      }
+
       // Auto-open first routine
       if (data.rutinas.length > 0) {
         setOpenRutinaId(data.rutinas[0].id);
@@ -98,6 +130,7 @@ export default function PacienteHomePage() {
       setLoading(false);
     }
   }, [router]);
+
 
   useEffect(() => { fetchProfile(); }, [fetchProfile]);
 
@@ -280,6 +313,60 @@ export default function PacienteHomePage() {
               </p>
             )}
           </div>
+
+          {/* Daily Wellness Card / Banner */}
+          {!wellnessDone ? (
+            <div
+              onClick={() => {
+                setIsWellnessReadOnly(false);
+                setIsWellnessOpen(true);
+              }}
+              className="mt-3.5 p-4 bg-gradient-to-r from-orange-500/15 via-primary/10 to-amber-500/10 border border-primary/30 rounded-2xl cursor-pointer hover:border-primary/50 transition-all flex items-center justify-between group shadow-lg shadow-primary/5"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-primary/20 text-primary flex items-center justify-center font-bold flex-shrink-0 animate-pulse">
+                  <span className="material-symbols-outlined text-xl">self_improvement</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-white group-hover:text-primary transition-colors flex items-center gap-1.5">
+                    Wellness Diario Pendiente
+                    <span className="w-2 h-2 rounded-full bg-primary animate-ping" />
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                    Completá cómo te sentís hoy antes de entrenar
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-white text-[11px] font-bold rounded-xl shadow-md shadow-primary/20 flex-shrink-0 transition-transform group-hover:scale-105">
+                Responder
+              </span>
+            </div>
+          ) : (
+            <div
+              onClick={() => {
+                setIsWellnessReadOnly(true);
+                setIsWellnessOpen(true);
+              }}
+              className="mt-3.5 p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl cursor-pointer hover:bg-emerald-500/15 transition-all flex items-center justify-between group"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
+                  <span className="material-symbols-outlined text-lg">check_circle</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white group-hover:text-emerald-400 transition-colors">
+                    Wellness de Hoy Registrado
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Puntaje: <span className="text-emerald-400 font-bold">{todayWellnessData?.totalScore ?? 100}%</span> · Toca para ver respuestas
+                  </p>
+                </div>
+              </div>
+              <span className="material-symbols-outlined text-slate-500 group-hover:text-emerald-400 text-lg transition-colors">
+                chevron_right
+              </span>
+            </div>
+          )}
         </section>
 
         {/* Routine Section */}
@@ -836,6 +923,18 @@ export default function PacienteHomePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Daily Wellness Modal */}
+      {paciente && (
+        <DailyWellnessModal
+          pacienteId={paciente.id}
+          isOpen={isWellnessOpen}
+          onClose={() => setIsWellnessOpen(false)}
+          onSuccess={handleWellnessSuccess}
+          initialResponses={todayWellnessData?.responses}
+          isReadOnly={isWellnessReadOnly}
+        />
       )}
 
       <style jsx global>{`

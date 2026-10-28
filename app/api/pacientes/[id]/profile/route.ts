@@ -90,6 +90,18 @@ export async function GET(
       });
     }
 
+    // Check if patient completed wellness today in Argentina time
+    const { getArgentinaDayRange } = await import('@/lib/date-utils');
+    const { start: todayStart } = getArgentinaDayRange();
+    const todayWellness = await prisma.patientTest.findFirst({
+      where: {
+        pacienteId: id,
+        testType: 'WELLNESS',
+        createdAt: { gte: todayStart },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
     const result = {
       paciente: {
         id: p.id,
@@ -99,9 +111,17 @@ export async function GET(
         totalSessions: p.totalSessions ?? 0,
         lastSessionDate: p.lastSessionDate ?? null,
         isActive: p.isActive,
+        wellnessDoneToday: !!todayWellness,
+        todayWellness: todayWellness ? {
+          id: todayWellness.id,
+          responses: todayWellness.responses,
+          totalScore: todayWellness.totalScore,
+          createdAt: todayWellness.createdAt,
+        } : null,
       },
       rutinas: rutinasResponse,
     };
+
 
     return NextResponse.json(result, { status: 200 });
   } catch (error) {

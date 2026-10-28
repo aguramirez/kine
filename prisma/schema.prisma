@@ -12,7 +12,15 @@ enum TestType {
   TAMPA
   PCS
   SPADI
+  WELLNESS
+  WOMAC
+  QUICKDASH
+  DASH
+  ACL_RSI
+  SAPS
+  BACK_PAQ
 }
+
 
 model Admin {
   id        String   @id @default(uuid())
