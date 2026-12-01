@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Logo from "@/components/Logo";
+import VideoThumbnail from "@/components/VideoThumbnail";
 
 /* ── Types ── */
 interface Ejercicio {
@@ -1344,14 +1345,10 @@ export default function RutinasPage() {
                       >
                         <div className="w-full aspect-video bg-slate-100 dark:bg-slate-800 rounded-lg overflow-hidden flex items-center justify-center relative">
                           {ej.videoUrl ? (
-                            <>
-                              <video src={ej.videoUrl} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" />
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <div className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white">
-                                  <span className="material-symbols-outlined text-sm">play_arrow</span>
-                                </div>
-                              </div>
-                            </>
+                            <VideoThumbnail
+                              videoUrl={ej.videoUrl}
+                              alt={ej.name}
+                            />
                           ) : (
                             <span className="material-symbols-outlined text-3xl text-slate-300 dark:text-slate-600">fitness_center</span>
                           )}

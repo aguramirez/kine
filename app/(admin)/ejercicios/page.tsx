@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Logo from "@/components/Logo";
+import VideoThumbnail from "@/components/VideoThumbnail";
+import ExerciseVideoPlayer from "@/components/ExerciseVideoPlayer";
+import { buildCloudinaryH264Url } from "@/lib/cloudinary-video";
 
 interface Ejercicio {
   id: string;
@@ -209,6 +212,7 @@ export default function EjerciciosPage() {
 
     if (file.size > 100 * 1024 * 1024) {
       setFormError("El video es demasiado pesado (máx 100MB).");
+      e.target.value = "";
       return;
     }
 
@@ -219,12 +223,12 @@ export default function EjerciciosPage() {
       const sigRes = await fetch("/api/cloudinary-sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder: "kineapp_ejercicios" }),
+        body: JSON.stringify({ folder: "kineapp_ejercicios", resourceType: "video" }),
       });
 
       if (!sigRes.ok) throw new Error("Error obteniendo la firma de Cloudinary");
 
-      const { timestamp, signature, cloudName, apiKey } = await sigRes.json();
+      const { timestamp, signature, cloudName, apiKey, eager, eagerAsync } = await sigRes.json();
 
       const formData = new FormData();
       formData.append("file", file);
@@ -232,6 +236,8 @@ export default function EjerciciosPage() {
       formData.append("timestamp", timestamp.toString());
       formData.append("signature", signature);
       formData.append("folder", "kineapp_ejercicios");
+      if (eager) formData.append("eager", eager);
+      if (eagerAsync) formData.append("eager_async", eagerAsync);
 
       const uploadRes = await fetch(
         `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`,
@@ -244,13 +250,19 @@ export default function EjerciciosPage() {
       if (!uploadRes.ok) throw new Error("Error subiendo a Cloudinary");
 
       const uploadData = await uploadRes.json();
-      setFormVideoUrl(uploadData.secure_url);
-      showToast("Video subido con éxito", "success");
-    } catch (err: any) {
+      const optimizedUrl =
+        uploadData.eager?.[0]?.secure_url ||
+        buildCloudinaryH264Url(uploadData.secure_url) ||
+        uploadData.secure_url;
+
+      setFormVideoUrl(optimizedUrl);
+      showToast("Video subido y optimizado con éxito", "success");
+    } catch (err: unknown) {
       console.error(err);
       setFormError("Hubo un error al subir el video. Revisá tus credenciales.");
     } finally {
       setUploadingVideo(false);
+      e.target.value = "";
     }
   };
 
@@ -362,14 +374,7 @@ export default function EjerciciosPage() {
               >
                 <div className="w-full aspect-video bg-slate-100 dark:bg-slate-800/50 rounded-xl overflow-hidden flex items-center justify-center relative border border-slate-200 dark:border-slate-700/50">
                   {ej.videoUrl ? (
-                    <>
-                      <video src={ej.videoUrl} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity" muted playsInline preload="metadata" />
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white">
-                          <span className="material-symbols-outlined text-sm">play_arrow</span>
-                        </div>
-                      </div>
-                    </>
+                    <VideoThumbnail videoUrl={ej.videoUrl} alt={ej.name} />
                   ) : (
                     <span className="material-symbols-outlined text-4xl text-slate-300 dark:text-slate-600 group-hover:text-primary/50 transition-colors">fitness_center</span>
                   )}
@@ -487,9 +492,8 @@ export default function EjerciciosPage() {
                     <h4 className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">Video de demostración</h4>
                     {selectedEjercicio.videoUrl ? (
                       <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 aspect-video bg-black/5 dark:bg-white/5 flex items-center justify-center relative">
-                        <video 
-                          src={selectedEjercicio.videoUrl} 
-                          controls 
+                        <ExerciseVideoPlayer
+                          videoUrl={selectedEjercicio.videoUrl}
                           className="w-full h-full max-h-[40vh] object-contain rounded-xl"
                         />
                       </div>
@@ -638,15 +642,14 @@ export default function EjerciciosPage() {
                     <div className="space-y-3">
                       {formVideoUrl ? (
                         <div className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-white/[0.03]">
-                          <video 
-                            src={formVideoUrl} 
-                            controls 
+                          <ExerciseVideoPlayer
+                            videoUrl={formVideoUrl}
                             className="w-full max-h-[200px] object-contain bg-black/5 dark:bg-black/20"
                           />
                           <button
                             type="button"
                             onClick={() => setFormVideoUrl("")}
-                            className="absolute top-2 right-2 p-1.5 bg-red-500 hover:bg-red-600 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-all shadow-lg"
+                            className="absolute top-2 right-2 z-20 p-1.5 bg-red-500 hover:bg-red-600 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-all shadow-lg"
                             title="Quitar video"
                           >
                             <span className="material-symbols-outlined text-[18px]">delete</span>

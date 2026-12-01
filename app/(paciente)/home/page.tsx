@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
 import DailyWellnessModal from "@/components/DailyWellnessModal";
+import VideoThumbnail from "@/components/VideoThumbnail";
+import ExerciseVideoPlayer from "@/components/ExerciseVideoPlayer";
 
 interface Exercise {
   id: string;
@@ -489,20 +491,12 @@ export default function PacienteHomePage() {
                                   {/* Video thumbnail or icon */}
                                   <div className="w-14 h-14 rounded-xl bg-slate-800 flex-shrink-0 flex items-center justify-center overflow-hidden relative border border-slate-700">
                                     {ej.exercise?.videoUrl ? (
-                                      <>
-                                        <video
-                                          src={ej.exercise.videoUrl}
-                                          className="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-opacity"
-                                          muted
-                                          playsInline
-                                          preload="metadata"
-                                        />
-                                        <div className="absolute inset-0 flex items-center justify-center">
-                                          <div className="w-6 h-6 rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center">
-                                            <span className="material-symbols-outlined text-white text-[14px]">play_arrow</span>
-                                          </div>
-                                        </div>
-                                      </>
+                                      <VideoThumbnail
+                                        videoUrl={ej.exercise.videoUrl}
+                                        alt={ej.exercise.name || "Ejercicio"}
+                                        imgClassName="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-opacity"
+                                        playButtonSize="sm"
+                                      />
                                     ) : (
                                       <span className="material-symbols-outlined text-slate-500 text-2xl">
                                         fitness_center
@@ -647,11 +641,9 @@ export default function PacienteHomePage() {
             {/* Video or Icon */}
             {viewingExercise.exercise?.videoUrl ? (
               <div className="w-full aspect-video bg-black flex items-center justify-center">
-                <video
-                  src={viewingExercise.exercise.videoUrl}
-                  controls
+                <ExerciseVideoPlayer
+                  videoUrl={viewingExercise.exercise.videoUrl}
                   autoPlay
-                  playsInline
                   controlsList="nodownload"
                   className="w-full h-full object-contain"
                 />
