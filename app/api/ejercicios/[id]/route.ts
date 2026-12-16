@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { v2 as cloudinary } from 'cloudinary';
 import prisma from '@/lib/prisma';
 import { extractCloudinaryPublicId } from '@/lib/cloudinary-video';
+import { extractUploadThingKey, utapi } from '@/lib/uploadthing-server';
 
 cloudinary.config({
   cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -10,10 +11,31 @@ cloudinary.config({
 });
 
 /**
- * Elimina un video de Cloudinary únicamente si pertenece a kineapp_ejercicios/
- * y ningún otro ejercicio en la base de datos lo sigue referenciando.
+ * Elimina un video antiguo de UploadThing (o de Cloudinary legacy) únicamente
+ * si ningún otro ejercicio en la base de datos lo sigue referenciando.
  */
-async function deleteCloudinaryVideoIfUnused(videoUrl: string | null | undefined) {
+async function deleteStoredVideoIfUnused(videoUrl: string | null | undefined) {
+  if (!videoUrl) return;
+
+  // 1. Limpieza en UploadThing
+  const utKey = extractUploadThingKey(videoUrl);
+  if (utKey) {
+    try {
+      const stillUsedCount = await prisma.ejercicio.count({
+        where: {
+          videoUrl: { contains: utKey },
+        },
+      });
+      if (stillUsedCount === 0) {
+        await utapi.deleteFiles(utKey);
+      }
+    } catch (err) {
+      console.error('Error limpiando video antiguo en UploadThing:', err);
+    }
+    return;
+  }
+
+  // 2. Limpieza legacy en Cloudinary (si quedara alguna referencia antigua)
   const publicId = extractCloudinaryPublicId(videoUrl);
   if (!publicId || !publicId.startsWith('kineapp_ejercicios/')) return;
 
@@ -24,7 +46,7 @@ async function deleteCloudinaryVideoIfUnused(videoUrl: string | null | undefined
       },
     });
 
-    if (stillUsedCount === 0) {
+    if (stillUsedCount === 0 && process.env.CLOUDINARY_API_SECRET) {
       await cloudinary.uploader.destroy(publicId, {
         resource_type: 'video',
         invalidate: true,
@@ -89,10 +111,8 @@ export async function PUT(
       },
     });
 
-    const oldPublicId = extractCloudinaryPublicId(existing.videoUrl);
-    const newPublicId = extractCloudinaryPublicId(updated.videoUrl);
-    if (oldPublicId && oldPublicId !== newPublicId) {
-      await deleteCloudinaryVideoIfUnused(existing.videoUrl);
+    if (existing.videoUrl && existing.videoUrl !== updated.videoUrl) {
+      await deleteStoredVideoIfUnused(existing.videoUrl);
     }
 
     return NextResponse.json(updated, { status: 200 });
@@ -118,7 +138,7 @@ export async function DELETE(
     await prisma.ejercicio.delete({ where: { id } });
 
     if (existing?.videoUrl) {
-      await deleteCloudinaryVideoIfUnused(existing.videoUrl);
+      await deleteStoredVideoIfUnused(existing.videoUrl);
     }
 
     return NextResponse.json({ message: 'Ejercicio eliminado correctamente' }, { status: 200 });

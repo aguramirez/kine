@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Logo from "@/components/Logo";
+import { uploadFiles } from "@/lib/uploadthing-client";
+import { optimizeImageForUpload } from "@/lib/video-optimizer";
 
 interface NotaClinica {
   id: string;
@@ -57,32 +59,15 @@ export default function HistoriaClinicaTab({ pacienteId }: { pacienteId: string 
     setError("");
 
     try {
-      const sigRes = await fetch("/api/cloudinary-sign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder: "kineapp_notas" }),
+      const optimizedImage = await optimizeImageForUpload(file);
+      const uploaded = await uploadFiles("notaImagen", {
+        files: [optimizedImage],
       });
 
-      if (!sigRes.ok) throw new Error("Error obteniendo la firma");
+      const uploadedUrl = uploaded?.[0]?.ufsUrl || uploaded?.[0]?.serverData?.ufsUrl;
+      if (!uploadedUrl) throw new Error("No se recibió la URL de la imagen subida");
 
-      const { timestamp, signature, cloudName, apiKey } = await sigRes.json();
-
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("api_key", apiKey);
-      formData.append("timestamp", timestamp.toString());
-      formData.append("signature", signature);
-      formData.append("folder", "kineapp_notas");
-
-      const uploadRes = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-        { method: "POST", body: formData }
-      );
-
-      if (!uploadRes.ok) throw new Error("Error subiendo a Cloudinary");
-
-      const uploadData = await uploadRes.json();
-      setPhotoUrl(uploadData.secure_url);
+      setPhotoUrl(uploadedUrl);
     } catch (err) {
       console.error(err);
       setError("Hubo un error al subir la imagen.");

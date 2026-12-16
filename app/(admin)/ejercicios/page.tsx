@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import Logo from "@/components/Logo";
 import VideoThumbnail from "@/components/VideoThumbnail";
 import ExerciseVideoPlayer from "@/components/ExerciseVideoPlayer";
-import { buildCloudinaryH264Url } from "@/lib/cloudinary-video";
+import { uploadFiles } from "@/lib/uploadthing-client";
+import { optimizeVideoForUpload } from "@/lib/video-optimizer";
 
 interface Ejercicio {
   id: string;
@@ -28,6 +29,7 @@ export default function EjerciciosPage() {
   const [selectedEjercicio, setSelectedEjercicio] = useState<Ejercicio | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState("Subiendo video...");
 
   // Form state
   const [formName, setFormName] = useState("");
@@ -210,58 +212,46 @@ export default function EjerciciosPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 100 * 1024 * 1024) {
-      setFormError("El video es demasiado pesado (máx 100MB).");
+    if (file.size > 150 * 1024 * 1024) {
+      setFormError("El video es demasiado pesado (máx 150MB).");
       e.target.value = "";
       return;
     }
 
     setUploadingVideo(true);
+    setUploadProgressText("Optimizando video...");
     setFormError("");
 
     try {
-      const sigRes = await fetch("/api/cloudinary-sign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder: "kineapp_ejercicios", resourceType: "video" }),
+      const optimizedFile = await optimizeVideoForUpload(file, (pct) => {
+        setUploadProgressText(`Optimizando video (${pct}%)...`);
       });
 
-      if (!sigRes.ok) throw new Error("Error obteniendo la firma de Cloudinary");
+      if (optimizedFile.size > 64 * 1024 * 1024) {
+        throw new Error("El video supera los 64MB permitidos tras optimizarse.");
+      }
 
-      const { timestamp, signature, cloudName, apiKey, eager, eagerAsync } = await sigRes.json();
+      setUploadProgressText("Subiendo video...");
+      const uploaded = await uploadFiles("ejercicioVideo", {
+        files: [optimizedFile],
+        onUploadProgress: ({ progress }) => {
+          setUploadProgressText(`Subiendo video (${Math.round(progress)}%)...`);
+        },
+      });
 
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("api_key", apiKey);
-      formData.append("timestamp", timestamp.toString());
-      formData.append("signature", signature);
-      formData.append("folder", "kineapp_ejercicios");
-      if (eager) formData.append("eager", eager);
-      if (eagerAsync) formData.append("eager_async", eagerAsync);
+      const uploadedUrl = uploaded?.[0]?.ufsUrl || uploaded?.[0]?.serverData?.ufsUrl;
+      if (!uploadedUrl) {
+        throw new Error("No se recibió la URL del video subido.");
+      }
 
-      const uploadRes = await fetch(
-        `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      if (!uploadRes.ok) throw new Error("Error subiendo a Cloudinary");
-
-      const uploadData = await uploadRes.json();
-      const optimizedUrl =
-        uploadData.eager?.[0]?.secure_url ||
-        buildCloudinaryH264Url(uploadData.secure_url) ||
-        uploadData.secure_url;
-
-      setFormVideoUrl(optimizedUrl);
-      showToast("Video subido y optimizado con éxito", "success");
+      setFormVideoUrl(uploadedUrl);
+      showToast("Video optimizado y subido con éxito", "success");
     } catch (err: unknown) {
       console.error(err);
-      setFormError("Hubo un error al subir el video. Revisá tus credenciales.");
+      setFormError("Hubo un error al optimizar o subir el video. Intentá nuevamente.");
     } finally {
       setUploadingVideo(false);
+      setUploadProgressText("Subiendo video...");
       e.target.value = "";
     }
   };
@@ -664,13 +654,13 @@ export default function EjerciciosPage() {
                           {uploadingVideo ? (
                             <div className="flex flex-col items-center text-primary">
                               <Logo animate className="w-8 h-8 text-current mb-2" />
-                              <span className="text-xs font-bold">Subiendo video...</span>
+                              <span className="text-xs font-bold">{uploadProgressText}</span>
                             </div>
                           ) : (
                             <div className="flex flex-col items-center text-slate-400 dark:text-slate-500">
                               <span className="material-symbols-outlined text-3xl mb-2">cloud_upload</span>
                               <span className="text-sm font-medium">Hacé click para seleccionar un video</span>
-                              <span className="text-[10px] mt-1">MP4, WEBM, MOV (máx 100MB)</span>
+                              <span className="text-[10px] mt-1">MP4, WEBM, MOV (se optimiza automáticamente)</span>
                             </div>
                           )}
                           <input 
