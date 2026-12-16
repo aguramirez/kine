@@ -239,7 +239,7 @@ export default function EjerciciosPage() {
         },
       });
 
-      const uploadedUrl = uploaded?.[0]?.ufsUrl || uploaded?.[0]?.serverData?.ufsUrl;
+      const uploadedUrl = uploaded?.[0]?.ufsUrl;
       if (!uploadedUrl) {
         throw new Error("No se recibió la URL del video subido.");
       }
@@ -248,7 +248,8 @@ export default function EjerciciosPage() {
       showToast("Video optimizado y subido con éxito", "success");
     } catch (err: unknown) {
       console.error(err);
-      setFormError("Hubo un error al optimizar o subir el video. Intentá nuevamente.");
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      setFormError(`Hubo un error al optimizar o subir el video${detail}.`);
     } finally {
       setUploadingVideo(false);
       setUploadProgressText("Subiendo video...");

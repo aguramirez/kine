@@ -3,31 +3,43 @@ import { UTApi } from "uploadthing/server";
 
 const f = createUploadthing();
 
-export const utapi = new UTApi();
+/**
+ * Limpia comillas simples/dobles o espacios accidentales en UPLOADTHING_TOKEN
+ * (por ejemplo si en Vercel se pegó el valor rodeado de comillas '...' o "...").
+ */
+export function getCleanUploadThingToken(): string | undefined {
+  const raw = process.env.UPLOADTHING_TOKEN;
+  if (!raw) return undefined;
+  return raw.trim().replace(/^['"]+|['"]+$/g, "").trim() || undefined;
+}
+
+export const utapi = new UTApi({
+  token: getCleanUploadThingToken(),
+});
 
 export const ourFileRouter = {
-  ejercicioVideo: f({
-    video: {
-      maxFileSize: "64MB",
-      maxFileCount: 1,
+  ejercicioVideo: f(
+    {
+      video: {
+        maxFileSize: "64MB",
+        maxFileCount: 1,
+      },
     },
-  }).onUploadComplete(async ({ file }) => {
-    return {
-      ufsUrl: file.ufsUrl,
-      key: file.key,
-    };
+    { awaitServerData: false }
+  ).onUploadComplete(async ({ file }) => {
+    console.log("Video subido a UploadThing:", file.ufsUrl);
   }),
 
-  notaImagen: f({
-    image: {
-      maxFileSize: "16MB",
-      maxFileCount: 1,
+  notaImagen: f(
+    {
+      image: {
+        maxFileSize: "16MB",
+        maxFileCount: 1,
+      },
     },
-  }).onUploadComplete(async ({ file }) => {
-    return {
-      ufsUrl: file.ufsUrl,
-      key: file.key,
-    };
+    { awaitServerData: false }
+  ).onUploadComplete(async ({ file }) => {
+    console.log("Imagen de nota subida a UploadThing:", file.ufsUrl);
   }),
 } satisfies FileRouter;
 

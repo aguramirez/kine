@@ -64,7 +64,7 @@ export default function HistoriaClinicaTab({ pacienteId }: { pacienteId: string 
         files: [optimizedImage],
       });
 
-      const uploadedUrl = uploaded?.[0]?.ufsUrl || uploaded?.[0]?.serverData?.ufsUrl;
+      const uploadedUrl = uploaded?.[0]?.ufsUrl;
       if (!uploadedUrl) throw new Error("No se recibió la URL de la imagen subida");
 
       setPhotoUrl(uploadedUrl);
