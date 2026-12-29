@@ -13,7 +13,13 @@ interface NotaClinica {
   createdAt: string;
 }
 
-export default function HistoriaClinicaTab({ pacienteId }: { pacienteId: string }) {
+export default function HistoriaClinicaTab({
+  pacienteId,
+  onDirtyChange,
+}: {
+  pacienteId: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [notas, setNotas] = useState<NotaClinica[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -45,6 +51,17 @@ export default function HistoriaClinicaTab({ pacienteId }: { pacienteId: string 
   useEffect(() => {
     fetchNotas();
   }, [fetchNotas]);
+
+  useEffect(() => {
+    const isDirty = formOpen && (title.trim() !== "" || description.trim() !== "" || photoUrl.trim() !== "");
+    onDirtyChange?.(isDirty);
+  }, [formOpen, title, description, photoUrl, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

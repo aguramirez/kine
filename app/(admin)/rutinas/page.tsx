@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Logo from "@/components/Logo";
 import VideoThumbnail from "@/components/VideoThumbnail";
+import ExerciseTimer from "@/components/ExerciseTimer";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
 
 /* ── Types ── */
 interface Ejercicio {
@@ -25,6 +27,7 @@ interface EjercicioEnDia {
   descanso?: string;
   anotaciones?: string;
   isEditable?: boolean;
+  completedToday?: boolean;
 }
 
 interface Dia {
@@ -92,6 +95,39 @@ export default function RutinasPage() {
   const [selectorIsEditable, setSelectorIsEditable] = useState(false);
   const [selectorEditExIdx, setSelectorEditExIdx] = useState<number | null>(null);
 
+  // Unsaved changes guards
+  const [showUnsavedRoutineAlert, setShowUnsavedRoutineAlert] = useState(false);
+  const [showUnsavedSelectorAlert, setShowUnsavedSelectorAlert] = useState(false);
+  const [togglingExId, setTogglingExId] = useState<string | null>(null);
+  const initialRoutineSnapshotRef = useRef("");
+  const initialSelectorSnapshotRef = useRef("");
+
+  const getRoutineSnapshot = () =>
+    JSON.stringify({ name: formName, description: formDescription, dias: formDias });
+
+  const isRoutineDirty = () =>
+    (modalMode === "create" || modalMode === "edit") &&
+    getRoutineSnapshot() !== initialRoutineSnapshotRef.current;
+
+  const getSelectorSnapshot = () =>
+    JSON.stringify({
+      exerciseId: selectorSelectedEx?.id ?? null,
+      sets: selectorSets,
+      reps: selectorReps,
+      time: selectorTime,
+      bloque: selectorBloque,
+      peso: selectorPeso,
+      rir: selectorRIR,
+      descanso: selectorDescanso,
+      anotaciones: selectorAnotaciones,
+      isEditable: selectorIsEditable,
+    });
+
+  const isSelectorDirty = () =>
+    selectorDayIdx !== null &&
+    selectorSelectedEx !== null &&
+    getSelectorSnapshot() !== initialSelectorSnapshotRef.current;
+
   // Toast
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
   const showToast = (message: string, type: "success" | "error") => {
@@ -149,6 +185,7 @@ export default function RutinasPage() {
         setFormDias([]);
         setFormError("");
         setSelectedRutina(null);
+        initialRoutineSnapshotRef.current = JSON.stringify({ name: "", description: "", dias: [] });
         setModalMode("create");
         window.history.replaceState({}, "", "/rutinas");
       }
@@ -186,30 +223,37 @@ export default function RutinasPage() {
 
   const openCreate = () => {
     resetForm();
+    initialRoutineSnapshotRef.current = JSON.stringify({ name: "", description: "", dias: [] });
     setSelectedRutina(null);
     setModalMode("create");
   };
 
   const openEdit = (r: Rutina) => {
+    const mappedDias: Dia[] = r.dias.map((d) => ({
+      id: d.id,
+      name: d.name,
+      ejercicios: d.ejercicios.map((e) => ({
+        id: e.id,
+        exerciseId: e.exerciseId,
+        sets: e.sets,
+        reps: e.reps,
+        time: e.time || "",
+        bloque: e.bloque || "",
+        peso: e.peso || "",
+        rir: e.rir || "",
+        descanso: e.descanso || "",
+        anotaciones: e.anotaciones || "",
+        isEditable: e.isEditable ?? false,
+      })),
+    }));
     setFormName(r.name);
     setFormDescription(r.description);
-    setFormDias(
-      r.dias.map((d) => ({
-        name: d.name,
-        ejercicios: d.ejercicios.map((e) => ({
-          exerciseId: e.exerciseId,
-          sets: e.sets,
-          reps: e.reps,
-          time: e.time || "",
-          bloque: e.bloque || "",
-          peso: e.peso || "",
-          rir: e.rir || "",
-          descanso: e.descanso || "",
-          anotaciones: e.anotaciones || "",
-          isEditable: e.isEditable ?? false,
-        })),
-      }))
-    );
+    setFormDias(mappedDias);
+    initialRoutineSnapshotRef.current = JSON.stringify({
+      name: r.name,
+      description: r.description,
+      dias: mappedDias,
+    });
     setFormError("");
     setSelectedRutina(r);
     setModalMode("edit");
@@ -225,7 +269,8 @@ export default function RutinasPage() {
     setModalMode("view");
   };
 
-  const closeModal = () => {
+  const forceCloseModal = () => {
+    setShowUnsavedRoutineAlert(false);
     setModalMode(null);
     setSelectedRutina(null);
     setFormError("");
@@ -233,6 +278,29 @@ export default function RutinasPage() {
     setInitialPacienteId(null);
     setInitialPacienteName(null);
   };
+
+  const closeModal = () => {
+    if (isRoutineDirty()) {
+      setShowUnsavedRoutineAlert(true);
+      return;
+    }
+    forceCloseModal();
+  };
+
+  useEffect(() => {
+    if (modalMode !== "create" && modalMode !== "edit") return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && selectorDayIdx === null && !showUnsavedRoutineAlert && !showUnsavedSelectorAlert) {
+        if (isRoutineDirty()) {
+          setShowUnsavedRoutineAlert(true);
+        } else {
+          forceCloseModal();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  });
 
   /* ── Day / Exercise helpers ── */
   const addDay = () => {
@@ -263,6 +331,18 @@ export default function RutinasPage() {
     setSelectorDescanso("");
     setSelectorAnotaciones("");
     setSelectorIsEditable(false);
+    initialSelectorSnapshotRef.current = JSON.stringify({
+      exerciseId: null,
+      sets: 3,
+      reps: 12,
+      time: "",
+      bloque: "",
+      peso: "",
+      rir: "",
+      descanso: "",
+      anotaciones: "",
+      isEditable: false,
+    });
   };
 
   const openSelectorForEdit = (dayIdx: number, exIdx: number) => {
@@ -283,18 +363,41 @@ export default function RutinasPage() {
     setSelectorDescanso(ex.descanso || "");
     setSelectorAnotaciones(ex.anotaciones || "");
     setSelectorIsEditable(ex.isEditable ?? false);
+    initialSelectorSnapshotRef.current = JSON.stringify({
+      exerciseId: catalogEx.id,
+      sets: ex.sets,
+      reps: ex.reps,
+      time: ex.time || "",
+      bloque: ex.bloque || "",
+      peso: ex.peso || "",
+      rir: ex.rir || "",
+      descanso: ex.descanso || "",
+      anotaciones: ex.anotaciones || "",
+      isEditable: ex.isEditable ?? false,
+    });
   };
 
-  const closeSelector = () => {
+  const forceCloseSelector = () => {
+    setShowUnsavedSelectorAlert(false);
     setSelectorDayIdx(null);
     setSelectorEditExIdx(null);
     setSelectorSelectedEx(null);
   };
 
+  const closeSelector = () => {
+    if (isSelectorDirty()) {
+      setShowUnsavedSelectorAlert(true);
+      return;
+    }
+    forceCloseSelector();
+  };
+
   const confirmExerciseToDay = () => {
     if (selectorDayIdx === null || !selectorSelectedEx) return;
     const copy = [...formDias];
+    const existingEx = selectorEditExIdx !== null ? copy[selectorDayIdx].ejercicios[selectorEditExIdx] : null;
     const exData: EjercicioEnDia = {
+      id: existingEx?.id,
       exerciseId: selectorSelectedEx.id,
       sets: selectorSets,
       reps: selectorReps,
@@ -316,7 +419,51 @@ export default function RutinasPage() {
       ];
     }
     setFormDias(copy);
-    closeSelector();
+    forceCloseSelector();
+  };
+
+  const handleToggleRoutineExercise = async (ejId?: string) => {
+    if (!ejId || togglingExId === ejId) return;
+    setTogglingExId(ejId);
+    try {
+      const res = await fetch(`/api/rutinas/ejercicios-en-dia/${ejId}/toggle-complete`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        showToast("Error al marcar ejercicio", "error");
+        return;
+      }
+      const data = await res.json();
+      const nextVal = !!data.completed;
+      setRutinas((prev) =>
+        prev.map((r) => ({
+          ...r,
+          dias: r.dias.map((d) => ({
+            ...d,
+            ejercicios: d.ejercicios.map((e) =>
+              e.id === ejId ? { ...e, completedToday: nextVal } : e
+            ),
+          })),
+        }))
+      );
+      setSelectedRutina((prev) =>
+        prev
+          ? {
+              ...prev,
+              dias: prev.dias.map((d) => ({
+                ...d,
+                ejercicios: d.ejercicios.map((e) =>
+                  e.id === ejId ? { ...e, completedToday: nextVal } : e
+                ),
+              })),
+            }
+          : null
+      );
+    } catch {
+      showToast("Error de conexión", "error");
+    } finally {
+      setTogglingExId(null);
+    }
   };
 
   const removeExerciseFromDay = (dayIdx: number, exIdx: number) => {
@@ -444,7 +591,10 @@ export default function RutinasPage() {
   };
 
   const handleSave = async (pacienteId?: string) => {
-    if (!validateForm()) return;
+    if (!validateForm()) {
+      setShowUnsavedRoutineAlert(false);
+      return;
+    }
 
     setSaving(true);
     setFormError("");
@@ -453,8 +603,10 @@ export default function RutinasPage() {
       name: formName.trim(),
       description: formDescription.trim(),
       dias: formDias.map((d) => ({
+        id: d.id,
         name: d.name.trim(),
         ejercicios: d.ejercicios.map((e) => ({
+          id: e.id,
           exerciseId: e.exerciseId,
           sets: e.sets,
           reps: e.reps,
@@ -490,6 +642,7 @@ export default function RutinasPage() {
       if (!res.ok) {
         const data = await res.json();
         setFormError(data.error || "Error al guardar");
+        setShowUnsavedRoutineAlert(false);
         return;
       }
       showToast(
@@ -497,10 +650,11 @@ export default function RutinasPage() {
         "success"
       );
       setInitialPacienteId(null);
-      closeModal();
+      forceCloseModal();
       fetchRutinas();
     } catch {
       setFormError("Error de conexión con el servidor");
+      setShowUnsavedRoutineAlert(false);
     } finally {
       setSaving(false);
     }
@@ -516,7 +670,7 @@ export default function RutinasPage() {
         return;
       }
       showToast("Rutina eliminada", "success");
-      closeModal();
+      forceCloseModal();
       fetchRutinas();
     } catch {
       showToast("Error de conexión", "error");
@@ -819,19 +973,43 @@ export default function RutinasPage() {
                           <p className="px-4 py-3 text-xs text-slate-400 italic">Sin ejercicios</p>
                         ) : (
                           <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                            {dia.ejercicios.map((ej, eIdx) => (
-                              <div key={eIdx} className="px-4 py-3 flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                  <span className="material-symbols-outlined text-primary text-lg">fitness_center</span>
-                                  <span className="text-sm font-medium text-slate-900 dark:text-white">{getEjercicioName(ej.exerciseId)}</span>
+                            {dia.ejercicios.map((ej, eIdx) => {
+                              const isDone = !!ej.completedToday;
+                              return (
+                                <div key={ej.id || eIdx} className={`px-4 py-3 space-y-2 transition-colors ${isDone ? "bg-emerald-500/[0.06]" : ""}`}>
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleRoutineExercise(ej.id)}
+                                        disabled={!ej.id || togglingExId === ej.id}
+                                        className={`w-6 h-6 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all cursor-pointer ${
+                                          isDone
+                                            ? "bg-emerald-500 border-emerald-500 text-white"
+                                            : "border-slate-300 dark:border-slate-600 hover:border-primary text-transparent"
+                                        }`}
+                                        title={isDone ? "Desmarcar ejercicio" : "Marcar ejercicio como realizado"}
+                                      >
+                                        <span className="material-symbols-outlined text-sm font-bold">check</span>
+                                      </button>
+                                      <span className={`text-sm font-medium truncate ${isDone ? "text-emerald-600 dark:text-emerald-400 line-through" : "text-slate-900 dark:text-white"}`}>
+                                        {getEjercicioName(ej.exerciseId)}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-2 text-xs flex-shrink-0">
+                                      <span className="px-2 py-1 bg-primary/10 text-primary rounded-lg font-bold">{ej.sets} sets</span>
+                                      <span className="px-2 py-1 bg-blue-500/10 text-blue-400 rounded-lg font-bold">{ej.reps} reps</span>
+                                      {ej.time && <span className="px-2 py-1 bg-amber-500/10 text-amber-400 rounded-lg font-bold">{ej.time}</span>}
+                                    </div>
+                                  </div>
+                                  {ej.time && (
+                                    <div className="pl-8">
+                                      <ExerciseTimer timeString={ej.time} compact />
+                                    </div>
+                                  )}
                                 </div>
-                                <div className="flex items-center gap-3 text-xs">
-                                  <span className="px-2 py-1 bg-primary/10 text-primary rounded-lg font-bold">{ej.sets} sets</span>
-                                  <span className="px-2 py-1 bg-blue-500/10 text-blue-400 rounded-lg font-bold">{ej.reps} reps</span>
-                                  {ej.time && <span className="px-2 py-1 bg-amber-500/10 text-amber-400 rounded-lg font-bold">{ej.time}</span>}
-                                </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -1471,6 +1649,23 @@ export default function RutinasPage() {
           </div>
         </div>
       )}
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedRoutineAlert}
+        onContinueEditing={() => setShowUnsavedRoutineAlert(false)}
+        onDiscard={forceCloseModal}
+        onSave={() => handleSave(initialPacienteId || undefined)}
+        saving={saving}
+      />
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedSelectorAlert}
+        onContinueEditing={() => setShowUnsavedSelectorAlert(false)}
+        onDiscard={forceCloseSelector}
+        onSave={confirmExerciseToDay}
+        title="¿Salir sin guardar el ejercicio?"
+        description="Tenés cambios sin guardar en los detalles de este ejercicio."
+      />
 
       {/* Toast */}
       {toast && (

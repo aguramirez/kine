@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Logo from "@/components/Logo";
 import HistoriaClinicaTab from "./HistoriaClinicaTab";
 import TestsTab from "@/components/TestsTab";
+import WeightTracker from "@/components/WeightTracker";
+import ExerciseTimer from "@/components/ExerciseTimer";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -14,6 +17,7 @@ interface RutinaEjercicio {
   sets: number;
   reps: number;
   time: string | null;
+  completedToday?: boolean;
 }
 
 interface RutinaDia {
@@ -81,11 +85,23 @@ export default function PacientesPage() {
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [selected, setSelected] = useState<Paciente | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<"info" | "diagnosticos" | "historia" | "tests">("info");
+  const [activeTab, setActiveTab] = useState<"info" | "diagnosticos" | "peso" | "historia" | "tests">("info");
 
   // Form
   const [form, setForm] = useState(DEFAULT_FORM);
   const [formError, setFormError] = useState("");
+  const [showUnsavedAlert, setShowUnsavedAlert] = useState(false);
+  const [childTabDirty, setChildTabDirty] = useState(false);
+  const [togglingExId, setTogglingExId] = useState<string | null>(null);
+  const initialFormSnapshotRef = useRef("");
+
+  const handleChildDirtyChange = useCallback((dirty: boolean) => {
+    setChildTabDirty(dirty);
+  }, []);
+
+  const isPatientFormDirty = () =>
+    (modalMode === "create" || modalMode === "edit") &&
+    JSON.stringify(form) !== initialFormSnapshotRef.current;
 
   // Diagnoses autocomplete
   const [allDiagnoses, setAllDiagnoses] = useState<string[]>([]);
@@ -156,15 +172,18 @@ export default function PacientesPage() {
 
   /* ── Modal helpers ── */
   const openCreate = () => {
-    setForm({ ...DEFAULT_FORM });
+    const fresh = { ...DEFAULT_FORM, diagnoses: [] as string[] };
+    setForm(fresh);
+    initialFormSnapshotRef.current = JSON.stringify(fresh);
     setFormError("");
     setActiveTab("info");
     setSelected(null);
+    setChildTabDirty(false);
     setModalMode("create");
   };
 
   const openEdit = (p: Paciente) => {
-    setForm({
+    const nextForm = {
       fullName: p.fullName,
       dni: p.dni,
       phone: p.phone || "",
@@ -179,16 +198,47 @@ export default function PacientesPage() {
       totalInvoiced: p.totalInvoiced != null ? String(p.totalInvoiced) : "",
       totalPaid: p.totalPaid != null ? String(p.totalPaid) : "",
       diagnoses: [...p.diagnoses],
-    });
+    };
+    setForm(nextForm);
+    initialFormSnapshotRef.current = JSON.stringify(nextForm);
     setFormError("");
     setActiveTab("info");
     setSelected(p);
+    setChildTabDirty(false);
     setModalMode("edit");
   };
 
-  const openDelete = (p: Paciente) => { setSelected(p); setModalMode("delete"); };
-  const openView = (p: Paciente) => { setSelected(p); setActiveTab("info"); setModalMode("view"); };
-  const closeModal = () => { setModalMode(null); setSelected(null); setFormError(""); };
+  const openDelete = (p: Paciente) => { setSelected(p); setChildTabDirty(false); setModalMode("delete"); };
+  const openView = (p: Paciente) => { setSelected(p); setActiveTab("info"); setChildTabDirty(false); setModalMode("view"); };
+  const forceCloseModal = () => {
+    setShowUnsavedAlert(false);
+    setChildTabDirty(false);
+    setModalMode(null);
+    setSelected(null);
+    setFormError("");
+  };
+  const closeModal = () => {
+    if (isPatientFormDirty() || (modalMode === "view" && childTabDirty)) {
+      setShowUnsavedAlert(true);
+      return;
+    }
+    forceCloseModal();
+  };
+
+  useEffect(() => {
+    if (!modalMode) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !showUnsavedAlert && !rutinaDetail) {
+        if (isPatientFormDirty() || (modalMode === "view" && childTabDirty)) {
+          setShowUnsavedAlert(true);
+        } else {
+          forceCloseModal();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  });
 
   /* ── Diagnoses ── */
   const addDiagnosis = (d: string) => {
@@ -211,6 +261,7 @@ export default function PacientesPage() {
   const handleSave = async () => {
     if (!form.fullName.trim() || !form.dni.trim()) {
       setFormError("Nombre completo y DNI son obligatorios.");
+      setShowUnsavedAlert(false);
       return;
     }
 
@@ -245,13 +296,17 @@ export default function PacientesPage() {
       if (!res.ok) {
         const data = await res.json();
         setFormError(data.error || "Error al guardar");
+        setShowUnsavedAlert(false);
         return;
       }
       showToast(modalMode === "create" ? "Paciente creado" : "Paciente actualizado", "success");
-      closeModal();
+      forceCloseModal();
       fetchPacientes();
       fetchDiagnoses();
-    } catch { setFormError("Error de conexión"); }
+    } catch {
+      setFormError("Error de conexión");
+      setShowUnsavedAlert(false);
+    }
     finally { setSaving(false); }
   };
 
@@ -262,7 +317,7 @@ export default function PacientesPage() {
       const res = await fetch(`/api/pacientes/${selected.id}`, { method: "DELETE" });
       if (!res.ok) { showToast("Error al eliminar", "error"); return; }
       showToast("Paciente eliminado", "success");
-      closeModal();
+      forceCloseModal();
       fetchPacientes();
     } catch { showToast("Error de conexión", "error"); }
     finally { setSaving(false); }
@@ -315,6 +370,69 @@ export default function PacientesPage() {
   const handleEditRutina = () => {
     if (!rutinaDetail) return;
     router.push(`/rutinas?edit=${rutinaDetail.id}`);
+  };
+
+  const handleToggleRutinaExercise = async (ejId: string) => {
+    if (!ejId || togglingExId === ejId) return;
+    setTogglingExId(ejId);
+    try {
+      const res = await fetch(`/api/rutinas/ejercicios-en-dia/${ejId}/toggle-complete`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        showToast("Error al marcar ejercicio", "error");
+        return;
+      }
+      const data = await res.json();
+      const nextVal = !!data.completed;
+      setRutinaDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              dias: prev.dias.map((d) => ({
+                ...d,
+                ejercicios: d.ejercicios.map((e) =>
+                  e.id === ejId ? { ...e, completedToday: nextVal } : e
+                ),
+              })),
+            }
+          : null
+      );
+      setPacientes((prev) =>
+        prev.map((p) => ({
+          ...p,
+          rutinas: p.rutinas.map((r) => ({
+            ...r,
+            dias: r.dias.map((d) => ({
+              ...d,
+              ejercicios: d.ejercicios.map((e) =>
+                e.id === ejId ? { ...e, completedToday: nextVal } : e
+              ),
+            })),
+          })),
+        }))
+      );
+      setSelected((prev) =>
+        prev
+          ? {
+              ...prev,
+              rutinas: prev.rutinas.map((r) => ({
+                ...r,
+                dias: r.dias.map((d) => ({
+                  ...d,
+                  ejercicios: d.ejercicios.map((e) =>
+                    e.id === ejId ? { ...e, completedToday: nextVal } : e
+                  ),
+                })),
+              })),
+            }
+          : null
+      );
+    } catch {
+      showToast("Error de conexión", "error");
+    } finally {
+      setTogglingExId(null);
+    }
   };
 
   /* ── Helpers ── */
@@ -576,9 +694,9 @@ export default function PacientesPage() {
                 </div>
                 {/* Tabs */}
                 <div className="flex border-b border-slate-200 dark:border-slate-800 flex-shrink-0 overflow-x-auto no-scrollbar">
-                  {(["info", "diagnosticos", "historia", "tests"] as const).map((t) => (
+                  {(["info", "diagnosticos", "peso", "historia", "tests"] as const).map((t) => (
                     <button key={t} onClick={() => setActiveTab(t)} className={`flex-1 min-w-[max-content] px-4 py-3 text-xs font-bold uppercase tracking-wider transition-all relative ${activeTab === t ? "text-primary" : "text-slate-400 hover:text-slate-600"}`}>
-                      {t === "info" ? "Info" : t === "diagnosticos" ? "Diag" : t === "historia" ? "Historia Clinica" : "Tests / Evaluaciones"}
+                      {t === "info" ? "Info" : t === "diagnosticos" ? "Diag" : t === "peso" ? "Peso" : t === "historia" ? "Historia Clinica" : "Tests / Evaluaciones"}
                       {activeTab === t && <div className="absolute bottom-0 left-4 right-4 h-0.5 bg-primary rounded-full" />}
                     </button>
                   ))}
@@ -669,11 +787,27 @@ export default function PacientesPage() {
                       )}
                     </div>
                   )}
+                  {activeTab === "peso" && (
+                    <WeightTracker
+                      pacienteId={selected.id}
+                      role="ADMIN"
+                      onWeightUpdated={(latest) => {
+                        setSelected((prev) =>
+                          prev && prev.weight !== latest ? { ...prev, weight: latest } : prev
+                        );
+                        setPacientes((prev) =>
+                          prev.some((p) => p.id === selected.id && p.weight !== latest)
+                            ? prev.map((p) => (p.id === selected.id ? { ...p, weight: latest } : p))
+                            : prev
+                        );
+                      }}
+                    />
+                  )}
                   {activeTab === "historia" && (
-                    <HistoriaClinicaTab pacienteId={selected.id} />
+                    <HistoriaClinicaTab pacienteId={selected.id} onDirtyChange={handleChildDirtyChange} />
                   )}
                   {activeTab === "tests" && (
-                    <TestsTab pacienteId={selected.id} />
+                    <TestsTab pacienteId={selected.id} onDirtyChange={handleChildDirtyChange} />
                   )}
                 </div>
               </>
@@ -948,19 +1082,43 @@ export default function PacientesPage() {
                       <p className="px-4 py-3 text-xs text-slate-400 italic">Sin ejercicios</p>
                     ) : (
                       <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                        {dia.ejercicios.map((ej, eIdx) => (
-                          <div key={eIdx} className="px-4 py-3 flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="material-symbols-outlined text-primary text-lg flex-shrink-0">fitness_center</span>
-                              <span className="text-sm font-medium text-slate-900 dark:text-white truncate">{getEjercicioName(ej.exerciseId)}</span>
+                        {dia.ejercicios.map((ej, eIdx) => {
+                          const isDone = !!ej.completedToday;
+                          return (
+                            <div key={ej.id || eIdx} className={`px-4 py-3 space-y-2 transition-colors ${isDone ? "bg-emerald-500/[0.06]" : ""}`}>
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleRutinaExercise(ej.id)}
+                                    disabled={togglingExId === ej.id}
+                                    className={`w-6 h-6 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all cursor-pointer ${
+                                      isDone
+                                        ? "bg-emerald-500 border-emerald-500 text-white"
+                                        : "border-slate-300 dark:border-slate-600 hover:border-primary text-transparent"
+                                    }`}
+                                    title={isDone ? "Desmarcar ejercicio" : "Marcar ejercicio como realizado"}
+                                  >
+                                    <span className="material-symbols-outlined text-sm font-bold">check</span>
+                                  </button>
+                                  <span className={`text-sm font-medium truncate ${isDone ? "text-emerald-600 dark:text-emerald-400 line-through" : "text-slate-900 dark:text-white"}`}>
+                                    {getEjercicioName(ej.exerciseId)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 text-xs flex-shrink-0">
+                                  <span className="px-2 py-1 bg-primary/10 text-primary rounded-lg font-bold">{ej.sets} sets</span>
+                                  <span className="px-2 py-1 bg-blue-500/10 text-blue-400 rounded-lg font-bold">{ej.reps} reps</span>
+                                  {ej.time && <span className="px-2 py-1 bg-amber-500/10 text-amber-400 rounded-lg font-bold">{ej.time}</span>}
+                                </div>
+                              </div>
+                              {ej.time && (
+                                <div className="pl-8">
+                                  <ExerciseTimer timeString={ej.time} compact />
+                                </div>
+                              )}
                             </div>
-                            <div className="flex items-center gap-2 text-xs flex-shrink-0">
-                              <span className="px-2 py-1 bg-primary/10 text-primary rounded-lg font-bold">{ej.sets} sets</span>
-                              <span className="px-2 py-1 bg-blue-500/10 text-blue-400 rounded-lg font-bold">{ej.reps} reps</span>
-                              {ej.time && <span className="px-2 py-1 bg-amber-500/10 text-amber-400 rounded-lg font-bold">{ej.time}</span>}
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -988,6 +1146,14 @@ export default function PacientesPage() {
           </div>
         </div>
       )}
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedAlert}
+        onContinueEditing={() => setShowUnsavedAlert(false)}
+        onDiscard={forceCloseModal}
+        onSave={modalMode === "create" || modalMode === "edit" ? handleSave : undefined}
+        saving={saving}
+      />
 
       {/* Toast */}
       {toast && (

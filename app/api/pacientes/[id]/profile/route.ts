@@ -55,6 +55,18 @@ export async function GET(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const p = paciente as any;
 
+    const { getArgentinaDayRange, getArgentinaDateKey } = await import('@/lib/date-utils');
+    const todayKey = getArgentinaDateKey();
+    const completedRows = await prisma.ejercicioCompletado.findMany({
+      where: {
+        dateKey: todayKey,
+        rutinaId: { in: paciente.rutinas.map((r) => r.id) },
+        ejercicioEnDiaId: { not: null },
+      },
+      select: { ejercicioEnDiaId: true },
+    });
+    const completedSet = new Set(completedRows.map((c) => c.ejercicioEnDiaId));
+
     // Build rutinas response
     const rutinasResponse = [];
     for (const r of paciente.rutinas) {
@@ -73,6 +85,7 @@ export async function GET(
             descanso: e.descanso,
             anotaciones: e.anotaciones,
             isEditable: e.isEditable,
+            completedToday: completedSet.has(e.id),
             exercise: ejercicioMap[e.exerciseId] ?? null,
           });
         }
@@ -91,7 +104,6 @@ export async function GET(
     }
 
     // Check if patient completed wellness today in Argentina time
-    const { getArgentinaDayRange } = await import('@/lib/date-utils');
     const { start: todayStart } = getArgentinaDayRange();
     const todayWellness = await prisma.patientTest.findFirst({
       where: {
@@ -107,6 +119,7 @@ export async function GET(
         id: p.id,
         fullName: p.fullName,
         dni: p.dni,
+        weight: p.weight ?? null,
         sessionsCount: p.sessionsCount,
         totalSessions: p.totalSessions ?? 0,
         lastSessionDate: p.lastSessionDate ?? null,

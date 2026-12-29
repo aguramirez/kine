@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getArgentinaDateKey, parseArgentinaDateOnly } from '@/lib/date-utils';
 
 export async function GET(req: Request) {
   try {
@@ -7,24 +8,47 @@ export async function GET(req: Request) {
     const adminId = searchParams.get('adminId');
     const where = adminId ? { adminId } : {};
 
-    const pacientes = await prisma.paciente.findMany({
-      where,
-      include: {
-        rutinas: {
-          include: {
-            dias: {
-              include: { ejercicios: true },
-              orderBy: { createdAt: 'asc' },
+    const todayKey = getArgentinaDateKey();
+    const [pacientes, completedRows] = await Promise.all([
+      prisma.paciente.findMany({
+        where,
+        include: {
+          rutinas: {
+            include: {
+              dias: {
+                include: { ejercicios: true },
+                orderBy: { createdAt: 'asc' },
+              },
             },
           },
+          tests: {
+            orderBy: { createdAt: 'desc' },
+          },
         },
-        tests: {
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-    return NextResponse.json(pacientes, { status: 200 });
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.ejercicioCompletado.findMany({
+        where: { dateKey: todayKey, ejercicioEnDiaId: { not: null } },
+        select: { ejercicioEnDiaId: true },
+      }),
+    ]);
+
+    const completedSet = new Set(completedRows.map((c) => c.ejercicioEnDiaId));
+    const enriched = pacientes.map((p) => ({
+      ...p,
+      rutinas: p.rutinas.map((r) => ({
+        ...r,
+        dias: r.dias.map((d) => ({
+          ...d,
+          ejercicios: d.ejercicios.map((e) => ({
+            ...e,
+            completedToday: completedSet.has(e.id),
+          })),
+        })),
+      })),
+    }));
+
+    return NextResponse.json(enriched, { status: 200 });
   } catch (error) {
     console.error('Fetch Pacientes Error:', error);
     return NextResponse.json({ error: 'Error al obtener pacientes' }, { status: 500 });
@@ -68,6 +92,18 @@ export async function POST(req: Request) {
         tests: true,
       },
     });
+
+    if (newPaciente.weight && newPaciente.weight > 0) {
+      await prisma.pesoRegistro.create({
+        data: {
+          pacienteId: newPaciente.id,
+          weight: newPaciente.weight,
+          recordedAt: parseArgentinaDateOnly(getArgentinaDateKey()),
+          notes: 'Peso inicial',
+          recordedBy: 'ADMIN',
+        },
+      });
+    }
 
     return NextResponse.json(newPaciente, { status: 201 });
   } catch (error: any) {

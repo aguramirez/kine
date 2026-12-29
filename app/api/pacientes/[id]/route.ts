@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getArgentinaDateKey, parseArgentinaDateOnly } from '@/lib/date-utils';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -31,6 +32,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const { id } = await params;
     const data = await req.json();
 
+    const prevPaciente =
+      data.weight !== undefined
+        ? await prisma.paciente.findUnique({ where: { id }, select: { weight: true } })
+        : null;
+
     // Regla de Negocio: Cálculo Financiero al actualizar
     if (data.totalInvoiced !== undefined || data.totalPaid !== undefined) {
       const dbPaciente = await prisma.paciente.findUnique({ where: { id } });
@@ -47,6 +53,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     delete data.spadiEnd;
     delete data.id;
     delete data.createdAt;
+    delete data.pesos;
+    delete data.ejerciciosCompletados;
 
     const updatedPaciente = await prisma.paciente.update({
       where: { id },
@@ -57,6 +65,25 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         }
       }
     });
+
+    // Registrar historial de peso si cambió a un valor numérico positivo desde edición
+    if (
+      typeof data.weight === 'number' &&
+      Number.isFinite(data.weight) &&
+      data.weight > 0 &&
+      prevPaciente &&
+      prevPaciente.weight !== data.weight
+    ) {
+      await prisma.pesoRegistro.create({
+        data: {
+          pacienteId: id,
+          weight: Math.round(data.weight * 100) / 100,
+          recordedAt: parseArgentinaDateOnly(getArgentinaDateKey()),
+          notes: 'Actualizado desde ficha del paciente',
+          recordedBy: 'ADMIN',
+        },
+      });
+    }
 
     return NextResponse.json(updatedPaciente, { status: 200 });
   } catch (error) {

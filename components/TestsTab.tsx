@@ -17,6 +17,7 @@ interface PatientTest {
 
 interface TestsTabProps {
   pacienteId: string;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const CATEGORIES: { id: TestCategory | 'ALL'; label: string; icon: string }[] = [
@@ -28,7 +29,7 @@ const CATEGORIES: { id: TestCategory | 'ALL'; label: string; icon: string }[] = 
   { id: 'PSICOSOCIAL', label: 'Psicosocial', icon: 'psychology' },
 ];
 
-export default function TestsTab({ pacienteId }: TestsTabProps) {
+export default function TestsTab({ pacienteId, onDirtyChange }: TestsTabProps) {
   const [tests, setTests] = useState<PatientTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'history' | 'new'>('history');
@@ -84,6 +85,16 @@ export default function TestsTab({ pacienteId }: TestsTabProps) {
   useEffect(() => {
     fetchTests();
   }, [fetchTests]);
+
+  useEffect(() => {
+    onDirtyChange?.(activeTab === 'new');
+  }, [activeTab, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   const handleSave = () => {
     fetchTests();

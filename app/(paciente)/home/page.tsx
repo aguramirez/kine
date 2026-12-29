@@ -6,6 +6,8 @@ import Logo from "@/components/Logo";
 import DailyWellnessModal from "@/components/DailyWellnessModal";
 import VideoThumbnail from "@/components/VideoThumbnail";
 import ExerciseVideoPlayer from "@/components/ExerciseVideoPlayer";
+import WeightTracker from "@/components/WeightTracker";
+import ExerciseTimer from "@/components/ExerciseTimer";
 
 interface Exercise {
   id: string;
@@ -26,6 +28,7 @@ interface EjercicioEnDia {
   descanso?: string | null;
   anotaciones?: string | null;
   isEditable?: boolean;
+  completedToday?: boolean;
 }
 
 interface Dia {
@@ -45,6 +48,7 @@ interface PacienteData {
   id: string;
   fullName: string;
   dni: string;
+  weight?: number | null;
   sessionsCount: number;
   totalSessions: number;
   lastSessionDate: string | null;
@@ -78,6 +82,10 @@ export default function PacienteHomePage() {
   const [wellnessDone, setWellnessDone] = useState(false);
   const [todayWellnessData, setTodayWellnessData] = useState<any>(null);
   const [isWellnessReadOnly, setIsWellnessReadOnly] = useState(false);
+
+  // Weight tracker collapse state
+  const [showWeightSection, setShowWeightSection] = useState(false);
+  const [togglingExerciseId, setTogglingExerciseId] = useState<string | null>(null);
 
   const showToast = (message: string, type: "success" | "error") => {
     setToast({ message, type });
@@ -159,6 +167,59 @@ export default function PacienteHomePage() {
       window.history.back(); // Triggers popstate
     } else {
       setViewingExercise(null);
+    }
+  };
+
+  const handleToggleComplete = async (ejId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (togglingExerciseId === ejId) return;
+    setTogglingExerciseId(ejId);
+
+    // Determinar estado actual
+    let prevCompleted = false;
+    for (const r of rutinas) {
+      for (const d of r.dias) {
+        const found = d.ejercicios.find((x) => x.id === ejId);
+        if (found) prevCompleted = !!found.completedToday;
+      }
+    }
+    const nextCompleted = !prevCompleted;
+
+    const applyLocal = (val: boolean) => {
+      setRutinas((prev) =>
+        prev.map((r) => ({
+          ...r,
+          dias: r.dias.map((d) => ({
+            ...d,
+            ejercicios: d.ejercicios.map((item) =>
+              item.id === ejId ? { ...item, completedToday: val } : item
+            ),
+          })),
+        }))
+      );
+      setViewingExercise((prev) =>
+        prev && prev.id === ejId ? { ...prev, completedToday: val } : prev
+      );
+    };
+
+    applyLocal(nextCompleted);
+
+    try {
+      const res = await fetch(`/api/rutinas/ejercicios-en-dia/${ejId}/toggle-complete`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        applyLocal(prevCompleted);
+        showToast("No se pudo actualizar el ejercicio", "error");
+        return;
+      }
+      const data = await res.json();
+      applyLocal(!!data.completed);
+    } catch {
+      applyLocal(prevCompleted);
+      showToast("Error de conexión", "error");
+    } finally {
+      setTogglingExerciseId(null);
     }
   };
 
@@ -369,6 +430,55 @@ export default function PacienteHomePage() {
               </span>
             </div>
           )}
+
+          {/* Body Weight Tracker Card (collapsible) */}
+          <div className="mt-3.5 bg-card-dark border border-slate-800 rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowWeightSection((prev) => !prev)}
+              className="w-full p-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center flex-shrink-0">
+                  <span className="material-symbols-outlined text-xl">monitor_weight</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white flex items-center gap-2">
+                    Mi Peso Corporal
+                    {paciente.weight != null && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400">
+                        {paciente.weight} kg
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    {showWeightSection ? "Ocultar gráfico y registro" : "Registrar peso y ver evolución"}
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`material-symbols-outlined text-slate-400 transition-transform duration-200 ${
+                  showWeightSection ? "rotate-180" : ""
+                }`}
+              >
+                expand_more
+              </span>
+            </button>
+            {showWeightSection && (
+              <div className="px-3.5 pb-4 pt-1 border-t border-slate-800">
+                <WeightTracker
+                  pacienteId={paciente.id}
+                  role="PACIENTE"
+                  compact
+                  onWeightUpdated={(latest) =>
+                    setPaciente((prev) =>
+                      prev && prev.weight !== latest ? { ...prev, weight: latest } : prev
+                    )
+                  }
+                />
+              </div>
+            )}
+          </div>
         </section>
 
         {/* Routine Section */}
@@ -482,70 +592,105 @@ export default function PacienteHomePage() {
                                 No hay ejercicios para este día
                               </p>
                             ) : (
-                              currentDay.ejercicios.map((ej) => (
-                                <button
-                                  key={ej.id}
-                                  onClick={() => openExerciseDetail(ej)}
-                                  className="w-full flex items-center gap-3 p-3 bg-background-dark/50 hover:bg-white/[0.03] transition-colors border border-slate-800 rounded-xl text-left group"
-                                >
-                                  {/* Video thumbnail or icon */}
-                                  <div className="w-14 h-14 rounded-xl bg-slate-800 flex-shrink-0 flex items-center justify-center overflow-hidden relative border border-slate-700">
-                                    {ej.exercise?.videoUrl ? (
-                                      <VideoThumbnail
-                                        videoUrl={ej.exercise.videoUrl}
-                                        alt={ej.exercise.name || "Ejercicio"}
-                                        imgClassName="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-opacity"
-                                        playButtonSize="sm"
-                                      />
-                                    ) : (
-                                      <span className="material-symbols-outlined text-slate-500 text-2xl">
-                                        fitness_center
-                                      </span>
-                                    )}
+                              currentDay.ejercicios.map((ej) => {
+                                const isDone = !!ej.completedToday;
+                                return (
+                                  <div
+                                    key={ej.id}
+                                    className={`w-full flex items-center gap-2.5 p-3 transition-all border rounded-xl text-left group ${
+                                      isDone
+                                        ? "bg-emerald-500/[0.06] border-emerald-500/30"
+                                        : "bg-background-dark/50 hover:bg-white/[0.03] border-slate-800"
+                                    }`}
+                                  >
+                                    {/* Checkbox independiente (evita <button> anidado) */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleToggleComplete(ej.id, e)}
+                                      disabled={togglingExerciseId === ej.id}
+                                      aria-label={isDone ? "Desmarcar ejercicio" : "Marcar ejercicio como realizado"}
+                                      className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center flex-shrink-0 transition-all cursor-pointer ${
+                                        isDone
+                                          ? "bg-emerald-500 border-emerald-500 text-white shadow-sm shadow-emerald-500/30"
+                                          : "border-slate-600 hover:border-primary text-transparent"
+                                      }`}
+                                    >
+                                      <span className="material-symbols-outlined text-base font-bold">check</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => openExerciseDetail(ej)}
+                                      className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+                                    >
+                                      {/* Video thumbnail or icon */}
+                                      <div className="w-12 h-12 rounded-xl bg-slate-800 flex-shrink-0 flex items-center justify-center overflow-hidden relative border border-slate-700">
+                                        {ej.exercise?.videoUrl ? (
+                                          <VideoThumbnail
+                                            videoUrl={ej.exercise.videoUrl}
+                                            alt={ej.exercise.name || "Ejercicio"}
+                                            imgClassName={`w-full h-full object-cover transition-opacity ${
+                                              isDone ? "opacity-40" : "opacity-60 group-hover:opacity-80"
+                                            }`}
+                                            playButtonSize="sm"
+                                          />
+                                        ) : (
+                                          <span className="material-symbols-outlined text-slate-500 text-xl">
+                                            fitness_center
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <h4
+                                          className={`text-sm font-bold truncate transition-colors ${
+                                            isDone
+                                              ? "text-emerald-300 line-through decoration-emerald-500/60"
+                                              : "text-white group-hover:text-primary"
+                                          }`}
+                                        >
+                                          {ej.exercise?.name || "Ejercicio"}
+                                        </h4>
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                          {ej.bloque && (
+                                            <span className="text-[10px] text-orange-400 font-bold bg-orange-500/10 px-1.5 py-0.5 rounded">
+                                              {ej.bloque}
+                                            </span>
+                                          )}
+                                          <span className="text-[11px] text-slate-400 font-medium bg-slate-800/50 px-1.5 py-0.5 rounded">
+                                            {ej.sets} <span className="text-slate-500">sets</span>
+                                          </span>
+                                          <span className="text-[11px] text-slate-400 font-medium bg-slate-800/50 px-1.5 py-0.5 rounded">
+                                            {ej.reps} <span className="text-slate-500">reps</span>
+                                          </span>
+                                          {ej.time && (
+                                            <span className="text-[11px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded">
+                                              {ej.time}
+                                            </span>
+                                          )}
+                                          {ej.peso && (
+                                            <span className="text-[11px] text-blue-400 font-bold bg-blue-500/10 px-1.5 py-0.5 rounded">
+                                              🏋️ {ej.peso}
+                                            </span>
+                                          )}
+                                          {ej.rir && (
+                                            <span className="text-[11px] text-purple-400 font-bold bg-purple-500/10 px-1.5 py-0.5 rounded">
+                                              🎯 RIR {ej.rir}
+                                            </span>
+                                          )}
+                                          {ej.descanso && (
+                                            <span className="text-[11px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                              ⏱️ {ej.descanso}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-slate-600 group-hover:text-primary transition-colors">
+                                        <span className="material-symbols-outlined text-lg">chevron_right</span>
+                                      </div>
+                                    </button>
                                   </div>
-                                  <div className="flex-1 min-w-0">
-                                    <h4 className="text-sm font-bold text-white truncate group-hover:text-primary transition-colors">
-                                      {ej.exercise?.name || "Ejercicio"}
-                                    </h4>
-                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                      {ej.bloque && (
-                                        <span className="text-[10px] text-orange-400 font-bold bg-orange-500/10 px-1.5 py-0.5 rounded">
-                                          {ej.bloque}
-                                        </span>
-                                      )}
-                                      <span className="text-[11px] text-slate-400 font-medium bg-slate-800/50 px-1.5 py-0.5 rounded">
-                                        {ej.sets} <span className="text-slate-500">sets</span>
-                                      </span>
-                                      <span className="text-[11px] text-slate-400 font-medium bg-slate-800/50 px-1.5 py-0.5 rounded">
-                                        {ej.reps} <span className="text-slate-500">reps</span>
-                                      </span>
-                                      {ej.time && (
-                                        <span className="text-[11px] text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded">
-                                          {ej.time}
-                                        </span>
-                                      )}
-                                      {ej.peso && (
-                                        <span className="text-[11px] text-blue-400 font-bold bg-blue-500/10 px-1.5 py-0.5 rounded">
-                                          🏋️ {ej.peso}
-                                        </span>
-                                      )}
-                                      {ej.rir && (
-                                        <span className="text-[11px] text-purple-400 font-bold bg-purple-500/10 px-1.5 py-0.5 rounded">
-                                          🎯 RIR {ej.rir}
-                                        </span>
-                                      )}
-                                      {ej.descanso && (
-                                        <span className="text-[11px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                                          ⏱️ {ej.descanso}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-slate-600 group-hover:text-primary transition-colors">
-                                    <span className="material-symbols-outlined">chevron_right</span>
-                                  </div>
-                                </button>
-                              ))
+                                );
+                              })
                             )}
                           </div>
                         ) : (
@@ -669,6 +814,28 @@ export default function PacienteHomePage() {
 
             {/* Content */}
             <div className="p-5 space-y-6">
+              {/* Mark completed toggle */}
+              <button
+                type="button"
+                onClick={(e) => handleToggleComplete(viewingExercise.id, e)}
+                disabled={togglingExerciseId === viewingExercise.id}
+                className={`w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 border transition-all cursor-pointer ${
+                  viewingExercise.completedToday
+                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                    : "bg-slate-800/60 border-slate-700 text-white hover:border-primary/50"
+                }`}
+              >
+                <span className="material-symbols-outlined text-lg">
+                  {viewingExercise.completedToday ? "check_box" : "check_box_outline_blank"}
+                </span>
+                {viewingExercise.completedToday
+                  ? "Ejercicio realizado hoy ✓"
+                  : "Marcar ejercicio como realizado"}
+              </button>
+
+              {/* Countdown Timer (si el ejercicio tiene un tiempo parseable) */}
+              <ExerciseTimer timeString={viewingExercise.time} />
+
               {/* Stats Grid */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="bg-slate-800/30 rounded-xl p-3 flex flex-col items-center justify-center text-center border border-slate-800">

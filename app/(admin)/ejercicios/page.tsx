@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Logo from "@/components/Logo";
 import VideoThumbnail from "@/components/VideoThumbnail";
 import ExerciseVideoPlayer from "@/components/ExerciseVideoPlayer";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
 import { uploadFiles } from "@/lib/uploadthing-client";
 import { optimizeVideoForUpload } from "@/lib/video-optimizer";
 
@@ -39,6 +40,33 @@ export default function EjerciciosPage() {
   const [categoryInput, setCategoryInput] = useState("");
   const [showCategorySuggestions, setShowCategorySuggestions] = useState(false);
   const [formError, setFormError] = useState("");
+  const [showUnsavedAlert, setShowUnsavedAlert] = useState(false);
+  const initialSnapshotRef = useRef("");
+  const tempUploadedUrlsRef = useRef<string[]>([]);
+
+  const cleanupTempVideos = useCallback((excludeUrl?: string) => {
+    const urls = tempUploadedUrlsRef.current.filter((u) => u && u !== excludeUrl);
+    tempUploadedUrlsRef.current = excludeUrl ? [excludeUrl] : [];
+    urls.forEach((url) => {
+      fetch("/api/ejercicios/cleanup-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoUrl: url }),
+      }).catch(() => {});
+    });
+  }, []);
+
+  const getFormSnapshot = () =>
+    JSON.stringify({
+      name: formName,
+      description: formDescription,
+      videoUrl: formVideoUrl,
+      categories: formCategories,
+    });
+
+  const isFormDirty = () =>
+    (modalMode === "create" || modalMode === "edit") &&
+    getFormSnapshot() !== initialSnapshotRef.current;
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -101,17 +129,33 @@ export default function EjerciciosPage() {
     setCategoryInput("");
     setFormError("");
     setSelectedEjercicio(null);
+    tempUploadedUrlsRef.current = [];
+    initialSnapshotRef.current = JSON.stringify({
+      name: "",
+      description: "",
+      videoUrl: "",
+      categories: [],
+    });
     setModalMode("create");
   };
 
   const openEdit = (ej: Ejercicio) => {
+    const cats = ej.categories || [];
+    const vid = ej.videoUrl || "";
     setFormName(ej.name);
     setFormDescription(ej.description);
-    setFormVideoUrl(ej.videoUrl || "");
-    setFormCategories(ej.categories || []);
+    setFormVideoUrl(vid);
+    setFormCategories(cats);
     setCategoryInput("");
     setFormError("");
     setSelectedEjercicio(ej);
+    tempUploadedUrlsRef.current = [];
+    initialSnapshotRef.current = JSON.stringify({
+      name: ej.name,
+      description: ej.description,
+      videoUrl: vid,
+      categories: cats,
+    });
     setModalMode("edit");
   };
 
@@ -125,17 +169,43 @@ export default function EjerciciosPage() {
     setModalMode("view");
   };
 
-  const closeModal = () => {
+  const forceCloseModal = (keepVideoUrl?: string) => {
+    cleanupTempVideos(keepVideoUrl);
+    setShowUnsavedAlert(false);
     setModalMode(null);
     setSelectedEjercicio(null);
     setFormError("");
     setShowCategorySuggestions(false);
   };
 
+  const requestCloseModal = () => {
+    if (isFormDirty()) {
+      setShowUnsavedAlert(true);
+      return;
+    }
+    forceCloseModal();
+  };
+
+  useEffect(() => {
+    if (modalMode !== "create" && modalMode !== "edit") return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !showUnsavedAlert) {
+        if (isFormDirty()) {
+          setShowUnsavedAlert(true);
+        } else {
+          forceCloseModal();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  });
+
   // CRUD operations
   const handleSave = async () => {
     if (!formName.trim() || !formDescription.trim()) {
       setFormError("Nombre y descripción son obligatorios.");
+      setShowUnsavedAlert(false);
       return;
     }
 
@@ -143,6 +213,7 @@ export default function EjerciciosPage() {
     setFormError("");
 
     try {
+      const finalVideoUrl = formVideoUrl.trim() || null;
       if (modalMode === "create") {
         const res = await fetch("/api/ejercicios", {
           method: "POST",
@@ -151,12 +222,13 @@ export default function EjerciciosPage() {
             name: formName.trim(),
             description: formDescription.trim(),
             categories: formCategories,
-            videoUrl: formVideoUrl.trim() || null,
+            videoUrl: finalVideoUrl,
           }),
         });
         if (!res.ok) {
           const data = await res.json();
           setFormError(data.error || "Error al crear");
+          setShowUnsavedAlert(false);
           return;
         }
         showToast("Ejercicio creado exitosamente", "success");
@@ -168,20 +240,23 @@ export default function EjerciciosPage() {
             name: formName.trim(),
             description: formDescription.trim(),
             categories: formCategories,
-            videoUrl: formVideoUrl.trim() || null,
+            videoUrl: finalVideoUrl,
           }),
         });
         if (!res.ok) {
           const data = await res.json();
           setFormError(data.error || "Error al actualizar");
+          setShowUnsavedAlert(false);
           return;
         }
         showToast("Ejercicio actualizado", "success");
       }
-      closeModal();
+      // Si se guardó, conservar el video final y limpiar cualquier otro video temporal subido en esta sesión
+      forceCloseModal(finalVideoUrl || undefined);
       fetchEjercicios();
     } catch {
       setFormError("Error de conexión con el servidor");
+      setShowUnsavedAlert(false);
     } finally {
       setSaving(false);
     }
@@ -199,12 +274,26 @@ export default function EjerciciosPage() {
         return;
       }
       showToast("Ejercicio eliminado", "success");
-      closeModal();
+      forceCloseModal();
       fetchEjercicios();
     } catch {
       showToast("Error de conexión", "error");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRemoveVideo = () => {
+    const currentUrl = formVideoUrl;
+    setFormVideoUrl("");
+    // Solo limpiar inmediatamente si fue un archivo subido en esta sesión (no el video ya guardado en DB)
+    if (tempUploadedUrlsRef.current.includes(currentUrl)) {
+      tempUploadedUrlsRef.current = tempUploadedUrlsRef.current.filter((u) => u !== currentUrl);
+      fetch("/api/ejercicios/cleanup-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoUrl: currentUrl }),
+      }).catch(() => {});
     }
   };
 
@@ -244,6 +333,18 @@ export default function EjerciciosPage() {
         throw new Error("No se recibió la URL del video subido.");
       }
 
+      // Si había otro video temporal recién subido en esta misma sesión, limpiarlo
+      if (formVideoUrl && tempUploadedUrlsRef.current.includes(formVideoUrl)) {
+        const oldTemp = formVideoUrl;
+        tempUploadedUrlsRef.current = tempUploadedUrlsRef.current.filter((u) => u !== oldTemp);
+        fetch("/api/ejercicios/cleanup-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ videoUrl: oldTemp }),
+        }).catch(() => {});
+      }
+
+      tempUploadedUrlsRef.current.push(uploadedUrl);
       setFormVideoUrl(uploadedUrl);
       showToast("Video optimizado y subido con éxito", "success");
     } catch (err: unknown) {
@@ -394,11 +495,11 @@ export default function EjerciciosPage() {
       {/* ===== MODAL ===== */}
       {modalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-[fadeIn_0.2s_ease-out]"
-          onClick={closeModal}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-[fadeIn_0.2s_ease-out]"
+          onClick={requestCloseModal}
         >
           <div
-            className="bg-white dark:bg-card-dark w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl shadow-black/40 overflow-hidden animate-[slideUp_0.3s_ease-out]"
+            className="bg-white dark:bg-card-dark w-full max-w-lg max-h-[90dvh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl shadow-black/40 overflow-hidden animate-[slideUp_0.3s_ease-out]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Delete confirmation */}
@@ -421,7 +522,7 @@ export default function EjerciciosPage() {
                 </div>
                 <div className="flex gap-3 p-6 pt-0">
                   <button
-                    onClick={closeModal}
+                    onClick={() => forceCloseModal()}
                     className="flex-1 py-3 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-bold hover:bg-slate-200 dark:hover:bg-white/10 transition-all"
                   >
                     Cancelar
@@ -445,7 +546,7 @@ export default function EjerciciosPage() {
             {/* View */}
             {modalMode === "view" && selectedEjercicio && (
               <>
-                <div className="p-5 md:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="p-5 md:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
                       <span className="material-symbols-outlined">fitness_center</span>
@@ -458,13 +559,13 @@ export default function EjerciciosPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
-                    <button onClick={() => { closeModal(); openEdit(selectedEjercicio); }} className="p-2 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all" title="Editar">
+                    <button onClick={() => { forceCloseModal(); openEdit(selectedEjercicio); }} className="p-2 text-slate-400 hover:text-primary hover:bg-primary/10 rounded-lg transition-all" title="Editar">
                       <span className="material-symbols-outlined">edit</span>
                     </button>
-                    <button onClick={() => { closeModal(); openDelete(selectedEjercicio); }} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all" title="Eliminar">
+                    <button onClick={() => { forceCloseModal(); openDelete(selectedEjercicio); }} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all" title="Eliminar">
                       <span className="material-symbols-outlined">delete</span>
                     </button>
-                    <button onClick={closeModal} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
+                    <button onClick={() => forceCloseModal()} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
                       <span className="material-symbols-outlined">close</span>
                     </button>
                   </div>
@@ -502,7 +603,7 @@ export default function EjerciciosPage() {
             {/* Create / Edit form */}
             {(modalMode === "create" || modalMode === "edit") && (
               <>
-                <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="p-5 sm:p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-shrink-0">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
                       <span className="material-symbols-outlined">
@@ -520,12 +621,12 @@ export default function EjerciciosPage() {
                       </p>
                     </div>
                   </div>
-                  <button onClick={closeModal} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
+                  <button onClick={requestCloseModal} className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
                     <span className="material-symbols-outlined">close</span>
                   </button>
                 </div>
 
-                <div className="p-6 space-y-5">
+                <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5">
                   {formError && (
                     <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm font-medium flex items-center gap-2">
                       <span className="material-symbols-outlined text-sm">error</span>
@@ -632,19 +733,42 @@ export default function EjerciciosPage() {
                     </label>
                     <div className="space-y-3">
                       {formVideoUrl ? (
-                        <div className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-white/[0.03]">
-                          <ExerciseVideoPlayer
-                            videoUrl={formVideoUrl}
-                            className="w-full max-h-[200px] object-contain bg-black/5 dark:bg-black/20"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setFormVideoUrl("")}
-                            className="absolute top-2 right-2 z-20 p-1.5 bg-red-500 hover:bg-red-600 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-all shadow-lg"
-                            title="Quitar video"
-                          >
-                            <span className="material-symbols-outlined text-[18px]">delete</span>
-                          </button>
+                        <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-white/[0.03]">
+                          <div className="bg-black/5 dark:bg-black/30">
+                            <ExerciseVideoPlayer
+                              videoUrl={formVideoUrl}
+                              className="w-full max-h-[200px] object-contain"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2 p-2.5 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-card-dark">
+                            <label
+                              className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-all ${
+                                uploadingVideo ? "opacity-50 pointer-events-none" : "cursor-pointer"
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[16px]">
+                                {uploadingVideo ? "hourglass_top" : "swap_horiz"}
+                              </span>
+                              {uploadingVideo ? uploadProgressText : "Reemplazar video"}
+                              <input
+                                type="file"
+                                className="hidden"
+                                accept="video/*"
+                                disabled={uploadingVideo}
+                                onChange={handleVideoUpload}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={handleRemoveVideo}
+                              disabled={uploadingVideo}
+                              className="py-2 px-3 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white border border-red-500/20 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 cursor-pointer"
+                              title="Borrar video subido"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">delete</span>
+                              Borrar video
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <label className={`relative flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-xl transition-all cursor-pointer overflow-hidden ${
@@ -689,9 +813,9 @@ export default function EjerciciosPage() {
                   </div>
                 </div>
 
-                <div className="flex gap-3 p-6 pt-2">
+                <div className="flex gap-3 p-5 sm:p-6 pt-3 border-t border-slate-200 dark:border-slate-800 flex-shrink-0 bg-white dark:bg-card-dark">
                   <button
-                    onClick={closeModal}
+                    onClick={requestCloseModal}
                     className="flex-1 py-3.5 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 rounded-xl text-sm font-bold hover:bg-slate-200 dark:hover:bg-white/10 transition-all"
                   >
                     Cancelar
@@ -720,6 +844,14 @@ export default function EjerciciosPage() {
           </div>
         </div>
       )}
+
+      <UnsavedChangesModal
+        isOpen={showUnsavedAlert}
+        onContinueEditing={() => setShowUnsavedAlert(false)}
+        onDiscard={() => forceCloseModal()}
+        onSave={handleSave}
+        saving={saving}
+      />
 
       {/* Toast notification */}
       {toast && (

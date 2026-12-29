@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getArgentinaDateKey } from '@/lib/date-utils';
 
 export async function GET(req: Request) {
   try {
@@ -14,21 +15,42 @@ export async function GET(req: Request) {
       ]
     } : {};
 
-    const rutinas = await prisma.rutina.findMany({
-      where,
-      include: {
-        dias: {
-          include: {
-            ejercicios: true
+    const todayKey = getArgentinaDateKey();
+    const [rutinas, completedRows] = await Promise.all([
+      prisma.rutina.findMany({
+        where,
+        include: {
+          dias: {
+            include: {
+              ejercicios: true
+            },
+            orderBy: { createdAt: 'asc' }
+          },
+          paciente: {
+            select: { id: true, fullName: true, dni: true }
           }
         },
-        paciente: {
-          select: { id: true, fullName: true, dni: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-    return NextResponse.json(rutinas, { status: 200 });
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.ejercicioCompletado.findMany({
+        where: { dateKey: todayKey, ejercicioEnDiaId: { not: null } },
+        select: { ejercicioEnDiaId: true },
+      }),
+    ]);
+
+    const completedSet = new Set(completedRows.map((c) => c.ejercicioEnDiaId));
+    const enriched = rutinas.map((r) => ({
+      ...r,
+      dias: r.dias.map((d) => ({
+        ...d,
+        ejercicios: d.ejercicios.map((e) => ({
+          ...e,
+          completedToday: completedSet.has(e.id),
+        })),
+      })),
+    }));
+
+    return NextResponse.json(enriched, { status: 200 });
   } catch (error) {
     console.error('Fetch Rutinas Error:', error);
     return NextResponse.json({ error: 'Error al obtener rutinas' }, { status: 500 });

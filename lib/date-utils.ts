@@ -39,3 +39,17 @@ export function formatInArgentina(date: Date, formatStr: string) {
 export function parseArgentinaDate(dateStr: string) {
   return toDate(dateStr, { timeZone: TIMEZONE });
 }
+
+/**
+ * Returns today's date (or the given date) formatted as "YYYY-MM-DD" in Argentina timezone.
+ */
+export function getArgentinaDateKey(date: Date = new Date()): string {
+  return formatInTimeZone(date, TIMEZONE, 'yyyy-MM-dd');
+}
+
+/**
+ * Parses a "YYYY-MM-DD" input into a Date at 12:00 Argentina time so UTC conversion never shifts the calendar day.
+ */
+export function parseArgentinaDateOnly(dateStr: string): Date {
+  return toDate(`${dateStr}T12:00:00`, { timeZone: TIMEZONE });
+}

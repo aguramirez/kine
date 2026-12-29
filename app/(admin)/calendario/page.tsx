@@ -7,6 +7,7 @@ import { es } from "date-fns/locale";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
 
 const locales = { es };
 
@@ -57,6 +58,42 @@ export default function CalendarioPage() {
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [showEventModal, setShowEventModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showUnsavedBookingAlert, setShowUnsavedBookingAlert] = useState(false);
+
+  const isBookingDirty = () =>
+    Boolean(selectedPacienteId || manualDate || manualTime);
+
+  const forceCloseBookingModal = () => {
+    setShowUnsavedBookingAlert(false);
+    setShowModal(false);
+    setSelectedSlot(null);
+    setManualDate("");
+    setManualTime("");
+    setSelectedPacienteId("");
+  };
+
+  const requestCloseBookingModal = () => {
+    if (isBookingDirty()) {
+      setShowUnsavedBookingAlert(true);
+      return;
+    }
+    forceCloseBookingModal();
+  };
+
+  useEffect(() => {
+    if (!showModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !showUnsavedBookingAlert) {
+        if (isBookingDirty()) {
+          setShowUnsavedBookingAlert(true);
+        } else {
+          forceCloseBookingModal();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  });
 
   useEffect(() => {
     const adminStr = localStorage.getItem("admin");
@@ -110,8 +147,7 @@ export default function CalendarioPage() {
     setShowModal(true);
   }, []);
 
-  const handleCreateTurno = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitTurno = async () => {
     if (!adminId) return;
 
     let start, end;
@@ -123,10 +159,18 @@ export default function CalendarioPage() {
       start = new Date(`${manualDate}T${manualTime}`);
       end = new Date(start.getTime() + 45 * 60000);
     } else {
-      setLoading(false);
+      setShowUnsavedBookingAlert(false);
+      alert("Completá fecha y hora para guardar el turno.");
       return;
     }
 
+    if (!selectedPacienteId) {
+      setShowUnsavedBookingAlert(false);
+      alert("Seleccioná un paciente para guardar el turno.");
+      return;
+    }
+
+    setLoading(true);
     try {
       const res = await fetch("/api/turnos", {
         method: "POST",
@@ -141,22 +185,25 @@ export default function CalendarioPage() {
       });
 
       if (res.ok) {
-        setShowModal(false);
-        setSelectedSlot(null);
-        setManualDate("");
-        setManualTime("");
-        setSelectedPacienteId("");
-        setLoading(false);
+        forceCloseBookingModal();
         fetchTurnos();
       } else {
         const err = await res.json();
+        setShowUnsavedBookingAlert(false);
         alert(err.error || "Error al crear turno");
       }
     } catch (error) {
       console.error(error);
+      setShowUnsavedBookingAlert(false);
       alert("Error al agendar");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
+  };
+
+  const handleCreateTurno = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitTurno();
   };
 
   const handleEventClick = useCallback((event: CalendarEvent) => {
@@ -273,8 +320,14 @@ export default function CalendarioPage() {
 
       {/* Modal for manual booking */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
-          <div className="bg-card-dark rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-700 relative overflow-hidden">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+          onClick={requestCloseBookingModal}
+        >
+          <div
+            className="bg-card-dark rounded-3xl w-full max-w-md p-6 shadow-2xl border border-slate-700 relative overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary to-orange-500"></div>
             
             <div className="flex justify-between items-start mb-6">
@@ -292,7 +345,7 @@ export default function CalendarioPage() {
                 </div>
               </div>
               <button 
-                onClick={() => setShowModal(false)}
+                onClick={requestCloseBookingModal}
                 className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg transition-colors"
               >
                 <span className="material-symbols-outlined text-sm">close</span>
@@ -350,7 +403,7 @@ export default function CalendarioPage() {
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={requestCloseBookingModal}
                   className="flex-1 px-4 py-3 rounded-xl font-bold bg-white/5 text-slate-300 hover:bg-white/10 border border-slate-700 transition-all text-sm"
                 >
                   Cancelar
@@ -446,6 +499,14 @@ export default function CalendarioPage() {
           </div>
         </div>
       )}
+      <UnsavedChangesModal
+        isOpen={showUnsavedBookingAlert}
+        onContinueEditing={() => setShowUnsavedBookingAlert(false)}
+        onDiscard={forceCloseBookingModal}
+        onSave={submitTurno}
+        saving={loading}
+      />
+
       <style jsx global>{`
         /* ===== Calendar Dark Theme ===== */
         .rbc-calendar {

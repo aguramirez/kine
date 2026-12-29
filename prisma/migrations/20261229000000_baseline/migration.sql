@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "TestType" AS ENUM ('FABQ', 'TAMPA', 'PCS');
+CREATE TYPE "TestType" AS ENUM ('FABQ', 'TAMPA', 'PCS', 'SPADI', 'WELLNESS', 'WOMAC', 'QUICKDASH', 'DASH', 'ACL_RSI', 'SAPS', 'BACK_PAQ');
 
 -- CreateTable
 CREATE TABLE "Admin" (
@@ -14,19 +14,6 @@ CREATE TABLE "Admin" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Admin_pkey" PRIMARY KEY ("id")
-);
-
--- CreateTable
-CREATE TABLE "PatientTest" (
-    "id" TEXT NOT NULL,
-    "pacienteId" TEXT NOT NULL,
-    "testType" "TestType" NOT NULL,
-    "responses" JSONB NOT NULL,
-    "totalScore" INTEGER NOT NULL,
-    "subScores" JSONB,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "PatientTest_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -55,6 +42,32 @@ CREATE TABLE "Paciente" (
     "adminId" TEXT,
 
     CONSTRAINT "Paciente_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "PesoRegistro" (
+    "id" TEXT NOT NULL,
+    "pacienteId" TEXT NOT NULL,
+    "weight" DOUBLE PRECISION NOT NULL,
+    "recordedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "notes" TEXT,
+    "recordedBy" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PesoRegistro_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "PatientTest" (
+    "id" TEXT NOT NULL,
+    "pacienteId" TEXT NOT NULL,
+    "testType" "TestType" NOT NULL,
+    "responses" JSONB NOT NULL,
+    "totalScore" INTEGER NOT NULL,
+    "subScores" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PatientTest_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -99,8 +112,27 @@ CREATE TABLE "EjercicioEnDia" (
     "reps" INTEGER NOT NULL,
     "time" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "bloque" TEXT,
+    "peso" TEXT,
+    "rir" TEXT,
+    "descanso" TEXT,
+    "anotaciones" TEXT,
+    "isEditable" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "EjercicioEnDia_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "EjercicioCompletado" (
+    "id" TEXT NOT NULL,
+    "ejercicioEnDiaId" TEXT,
+    "pacienteId" TEXT,
+    "rutinaId" TEXT NOT NULL,
+    "exerciseId" TEXT NOT NULL,
+    "dateKey" TEXT NOT NULL,
+    "completedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "EjercicioCompletado_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -175,19 +207,34 @@ CREATE UNIQUE INDEX "Admin_dni_key" ON "Admin"("dni");
 CREATE UNIQUE INDEX "Admin_username_key" ON "Admin"("username");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "Paciente_dni_key" ON "Paciente"("dni");
+
+-- CreateIndex
+CREATE INDEX "PesoRegistro_pacienteId_recordedAt_idx" ON "PesoRegistro"("pacienteId", "recordedAt");
+
+-- CreateIndex
 CREATE INDEX "PatientTest_pacienteId_idx" ON "PatientTest"("pacienteId");
 
 -- CreateIndex
 CREATE INDEX "PatientTest_testType_idx" ON "PatientTest"("testType");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Paciente_dni_key" ON "Paciente"("dni");
+CREATE INDEX "EjercicioCompletado_rutinaId_dateKey_idx" ON "EjercicioCompletado"("rutinaId", "dateKey");
 
--- AddForeignKey
-ALTER TABLE "PatientTest" ADD CONSTRAINT "PatientTest_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- CreateIndex
+CREATE INDEX "EjercicioCompletado_pacienteId_dateKey_idx" ON "EjercicioCompletado"("pacienteId", "dateKey");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "EjercicioCompletado_ejercicioEnDiaId_dateKey_key" ON "EjercicioCompletado"("ejercicioEnDiaId", "dateKey");
 
 -- AddForeignKey
 ALTER TABLE "Paciente" ADD CONSTRAINT "Paciente_adminId_fkey" FOREIGN KEY ("adminId") REFERENCES "Admin"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "PesoRegistro" ADD CONSTRAINT "PesoRegistro_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "PatientTest" ADD CONSTRAINT "PatientTest_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Rutina" ADD CONSTRAINT "Rutina_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -197,6 +244,12 @@ ALTER TABLE "Dia" ADD CONSTRAINT "Dia_rutinaId_fkey" FOREIGN KEY ("rutinaId") RE
 
 -- AddForeignKey
 ALTER TABLE "EjercicioEnDia" ADD CONSTRAINT "EjercicioEnDia_diaId_fkey" FOREIGN KEY ("diaId") REFERENCES "Dia"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "EjercicioCompletado" ADD CONSTRAINT "EjercicioCompletado_ejercicioEnDiaId_fkey" FOREIGN KEY ("ejercicioEnDiaId") REFERENCES "EjercicioEnDia"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "EjercicioCompletado" ADD CONSTRAINT "EjercicioCompletado_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "NotaClinica" ADD CONSTRAINT "NotaClinica_pacienteId_fkey" FOREIGN KEY ("pacienteId") REFERENCES "Paciente"("id") ON DELETE CASCADE ON UPDATE CASCADE;
